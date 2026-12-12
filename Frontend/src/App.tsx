@@ -106,7 +106,7 @@ function Header({ create }: { create: () => void }) {
       <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}><Logo /></button>
       <nav>
         <a href="#discover">Discover</a>
-        <a href="#map">Live map</a>
+        <a href="#live-map">Live map</a>
         <a href="#artists">For artists</a>
         <a href="#about">How it works</a>
       </nav>
@@ -151,6 +151,7 @@ function Discover() {
   const [filter, setFilter] = useState("Near you");
   const [liked, setLiked] = useState<string[]>([]);
   const [community, setCommunity] = useState<CommunityDrop[]>([]);
+  const [mapOpen, setMapOpen] = useState(false);
   useEffect(() => { const update = () => setCommunity(readDrops()); update(); window.addEventListener("artifex-drops-updated", update); return () => window.removeEventListener("artifex-drops-updated", update); }, []);
   return (
     <section className="discover section" id="discover">
@@ -160,8 +161,9 @@ function Discover() {
       </div>
       <div className="filter-bar" id="map">
         <div>{["Near you", "New", "Most viewed", "Permanent"].map(item => <button className={filter === item ? "active" : ""} onClick={() => setFilter(item)} key={item}>{item}</button>)}</div>
-        <button className="map-button"><Icon name="pin" size={16} /> View live map</button>
+        <button className="map-button" aria-expanded={mapOpen} onClick={() => setMapOpen(current => !current)}><Icon name="pin" size={16} /> {mapOpen ? "Hide live map" : "View live map"}</button>
       </div>
+      {mapOpen && <LiveMap />}
       <div className="drop-grid">
         {community.map((drop, index) => <article className="drop-card" key={drop.id}>
           <div className="drop-image" style={{ backgroundImage: `url(${drop.image})` }}><span className="distance"><i /> YOUR DROP</span><button className={liked.includes(drop.id) ? "liked" : ""} onClick={() => setLiked(current => current.includes(drop.id) ? current.filter(item => item !== drop.id) : [...current, drop.id])} aria-label={`Save ${drop.title}`}><Icon name="heart" size={18} /></button></div>
@@ -713,6 +715,39 @@ function CameraPage() {
   );
 }
 
+const liveLocations = [
+  { name: "McCallion Library", area: "Surrey Centre", distance: "0.4 km", art: "Chromatic Memory", artist: "Lina Ortega", x: 31, y: 34, color: "#79d9bd" },
+  { name: "Celebration Square", area: "Surrey Civic District", distance: "0.9 km", art: "Flora Frequencies", artist: "Aya Nakamura", x: 55, y: 58, color: "#a6a1ed" },
+  { name: "Woodlands Secondary School", area: "Fleetwood", distance: "2.3 km", art: "Portal Studies No. 4", artist: "Studio Kibo", x: 76, y: 25, color: "#e4b78d" },
+];
+
+function LiveMap() {
+  const [selected, setSelected] = useState(0);
+  const location = liveLocations[selected];
+  return (
+    <section className="live-map" id="live-map" aria-label="Live art map">
+      <div className="live-map-heading"><div><span className="kicker">LIVE IN SURREY</span><h2>Find art in your space.</h2></div><span className="live-map-status"><i /> 3 experiences nearby</span></div>
+      <div className="live-map-layout">
+        <div className="map-canvas" aria-label="Map of featured Artifex locations">
+          <div className="map-road road-one" /><div className="map-road road-two" /><div className="map-road road-three" />
+          <div className="map-district district-one">SURREY CENTRAL</div><div className="map-district district-two">FLEETWOOD</div>
+          {liveLocations.map((place, index) => <button key={place.name} className={`map-marker ${selected === index ? "selected" : ""}`} style={{ left: `${place.x}%`, top: `${place.y}%`, "--marker-color": place.color } as React.CSSProperties} onClick={() => setSelected(index)} aria-label={`View ${place.name}: ${place.art}`} aria-pressed={selected === index}><span><Icon name="pin" size={16} /></span><b>{index + 1}</b></button>)}
+        </div>
+        <aside className="map-location-panel">
+          <div className="map-location-tabs" role="list" aria-label="Artwork locations">
+            {liveLocations.map((place, index) => <button key={place.name} role="listitem" className={selected === index ? "active" : ""} onClick={() => setSelected(index)}><span>{String(index + 1).padStart(2, "0")}</span><strong>{place.name}</strong></button>)}
+          </div>
+          <div className="selected-location" key={location.name}>
+            <small>SELECTED LOCATION · {location.distance}</small><h3>{location.name}</h3><p>{location.area}</p>
+            <div className="location-art"><div className="location-art-preview" style={{ "--preview-color": location.color } as React.CSSProperties}><Icon name="spark" size={28} /></div><div><small>NOW LIVE</small><strong>{location.art}</strong><span>by {location.artist}</span></div></div>
+            <a className="button-primary" href="#ar"><Icon name="camera" size={17} /> View with AR <Icon name="arrow" size={16} /></a>
+          </div>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
   const [createOpen, setCreateOpen] = useState(false);
   const [cameraPage, setCameraPage] = useState(() => window.location.hash === "#ar");
@@ -740,6 +775,7 @@ export default function App() {
       </main>
       <Footer create={() => setCreateOpen(true)} />
       {createOpen && <CreateModal close={() => setCreateOpen(false)} />}
+      <LiveMap />
     </div>
   );
 }
