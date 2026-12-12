@@ -1,0 +1,17 @@
+{
+  "name": "artifex-ar-demo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": { "dev": "next dev", "build": "next build", "start": "next start", "lint": "next lint" },
+  "dependencies": {
+    "@react-three/drei": "^9.122.0",
+    "@react-three/fiber": "^8.17.10",
+    "lucide-react": "^0.468.0",
+    "mind-ar": "^1.2.5",
+    "next": "^14.2.21",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "0.151.3"
+  },
+  "devDependencies": { "@types/node": "^22.10.2", "@types/react": "^18.3.12", "@types/three": "0.151.0", "typescript": "^5.7.2" }
+}

@@ -1,0 +1,11 @@
+node_modules
+.pnpm-store
+.next
+out
+.env*
+*.tsbuildinfo
+work/
+outputs/
+.npmrc
+pnpm-workspace.yaml
+GEMINI_API_KEY
