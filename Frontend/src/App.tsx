@@ -25,14 +25,46 @@ const drops = [
   { title: "Portal Studies No. 4", artist: "Studio Kibo", place: "Civic Arts Walk", distance: "2.1 km", image: "sculpture", position: "100% 100%" },
 ];
 
+type CommunityDrop = { id: string; title: string; artist: string; place: string; prompt: string; image: string; createdAt: number };
+const DROP_KEY = "artifex-community-drops-v1";
+function readDrops(): CommunityDrop[] {
+  try { return JSON.parse(localStorage.getItem(DROP_KEY) || "[]") as CommunityDrop[]; } catch { return []; }
+}
+async function smallImage(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const ratio = Math.min(1, 900 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * ratio)); canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+  return canvas.toDataURL("image/jpeg", 0.78);
+}
+
 function Logo() {
   return <span className="logo-crop" aria-label="Artifex">Artifex</span>;
 }
 
 function CreateModal({ close }: { close: () => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState("");
+  const [title, setTitle] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [place, setPlace] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [step, setStep] = useState(1);
+  async function publish() {
+    if (!file) return;
+    setSaving(true); setError("");
+    try {
+      const item: CommunityDrop = { id: crypto.randomUUID(), title: title.trim() || file.name.replace(/\.[^.]+$/, ""), artist: "You", place: place.trim() || "Anywhere · local draft", prompt: prompt.trim(), image: await smallImage(file), createdAt: Date.now() };
+      const saved = [item, ...readDrops()].slice(0, 12);
+      localStorage.setItem(DROP_KEY, JSON.stringify(saved));
+      window.dispatchEvent(new Event("artifex-drops-updated"));
+      close();
+    } catch { setError("This image is too large to save in this browser. Try a smaller image."); }
+    finally { setSaving(false); }
+  }
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close()}>
       <div className="create-modal" role="dialog" aria-modal="true" aria-labelledby="create-title">
@@ -44,20 +76,25 @@ function CreateModal({ close }: { close: () => void }) {
         {step === 1 ? (
           <>
             <button className={`upload-zone ${file ? "has-file" : ""}`} onClick={() => input.current?.click()}>
-              <input ref={input} type="file" accept="image/*" hidden onChange={(e) => setFile(e.target.files?.[0]?.name ?? "")} />
+              <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { const next = e.target.files?.[0]; if (next) { setFile(next); setPreview(URL.createObjectURL(next)); } }} />
               <span className="upload-icon"><Icon name={file ? "spark" : "upload"} /></span>
-              <strong>{file || "Drop your artwork here"}</strong>
-              <small>{file ? "Ready for AI transformation" : "PNG, JPG, SVG or a 3D file · Up to 100 MB"}</small>
+              {preview && <img src={preview} alt="Artwork preview" className="mb-2 max-h-24 max-w-40 rounded-lg object-contain" />}
+              <strong>{file?.name || "Drop your artwork here"}</strong>
+              <small>{file ? "Ready to place in the walking gallery" : "PNG, JPG or WEBP · choose an image"}</small>
             </button>
+            <label className="mt-3 block text-xs text-[#adb9b3]">Artwork title<input value={title} onChange={e => setTitle(e.target.value)} placeholder="Name this piece" className="mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /></label>
+            <label className="mt-3 block text-xs text-[#adb9b3]">Creative direction for the AI preview<input value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="e.g. make it feel like a floating garden" className="mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /></label>
             <div className="modal-note"><Icon name="spark" size={16} /><p><b>Your work stays yours.</b> You control the location, attribution, availability, and support options.</p></div>
           </>
         ) : (
           <div className="location-step">
             <div className="map-grid"><span className="map-pin"><Icon name="pin" /></span><span className="map-ring" /></div>
-            <label><Icon name="search" size={17} /><input placeholder="Search for a wall, plaza or address" autoFocus /></label>
+            <label><Icon name="search" size={17} /><input value={place} onChange={e => setPlace(e.target.value)} placeholder="Place name or anywhere (optional)" autoFocus /></label>
+            <p className="absolute right-4 bottom-4 left-4 rounded-lg bg-[#0a1010]/90 p-3 text-xs leading-relaxed text-[#d4ddd8]">Choose any place name to describe where people might find it. This prototype saves drops on this device; publishing to a shared public map needs a connected server.</p>
           </div>
         )}
-        <div className="modal-actions"><button className="text-button" onClick={step === 1 ? close : () => setStep(1)}>{step === 1 ? "Cancel" : "Back"}</button><button className="button-primary" disabled={step === 1 && !file} onClick={() => setStep(2)}>{step === 1 ? "Continue" : "Preview location"} <Icon name="arrow" size={17} /></button></div>
+        {error && <p role="alert" className="mt-3 text-sm text-amber-200">{error}</p>}
+        <div className="modal-actions"><button className="text-button" onClick={step === 1 ? close : () => setStep(1)}>{step === 1 ? "Cancel" : "Back"}</button><button className="button-primary" disabled={!file || saving} onClick={() => step === 1 ? setStep(2) : publish()}>{saving ? "Saving…" : step === 1 ? "Continue" : "Add to my gallery"} <Icon name="arrow" size={17} /></button></div>
       </div>
     </div>
   );
@@ -113,6 +150,8 @@ function Hero() {
 function Discover() {
   const [filter, setFilter] = useState("Near you");
   const [liked, setLiked] = useState<string[]>([]);
+  const [community, setCommunity] = useState<CommunityDrop[]>([]);
+  useEffect(() => { const update = () => setCommunity(readDrops()); update(); window.addEventListener("artifex-drops-updated", update); return () => window.removeEventListener("artifex-drops-updated", update); }, []);
   return (
     <section className="discover section" id="discover">
       <div className="section-title">
@@ -124,6 +163,10 @@ function Discover() {
         <button className="map-button"><Icon name="pin" size={16} /> View live map</button>
       </div>
       <div className="drop-grid">
+        {community.map((drop, index) => <article className="drop-card" key={drop.id}>
+          <div className="drop-image" style={{ backgroundImage: `url(${drop.image})` }}><span className="distance"><i /> YOUR DROP</span><button className={liked.includes(drop.id) ? "liked" : ""} onClick={() => setLiked(current => current.includes(drop.id) ? current.filter(item => item !== drop.id) : [...current, drop.id])} aria-label={`Save ${drop.title}`}><Icon name="heart" size={18} /></button></div>
+          <div className="drop-meta"><div><small>YOUR DROP 0{index + 1}</small><h3>{drop.title}</h3><p>{drop.artist}{drop.prompt ? ` · ${drop.prompt}` : ""}</p></div><div className="place"><Icon name="pin" size={14} /><span>{drop.place}</span></div></div>
+        </article>)}
         {drops.map((drop, index) => (
           <article className="drop-card" key={drop.title}>
             <div className={`drop-image ${drop.image}`} style={drop.position ? { backgroundPosition: drop.position } : undefined}>
@@ -333,6 +376,10 @@ function CameraPage() {
   const heading = useRef<HTMLHeadingElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const wrapCanvas = useRef<HTMLCanvasElement>(null);
+  const uploadImage = useRef<HTMLImageElement | null>(null);
+  const inferBusy = useRef(false);
   const request = useRef(0);
   const [camera, setCamera] = useState<"off" | "starting" | "live">("off");
   const [message, setMessage] = useState("");
@@ -340,6 +387,17 @@ function CameraPage() {
   const [scale, setScale] = useState(100);
   const [rotation, setRotation] = useState(0);
   const [spot, setSpot] = useState({ x: 50, y: 49 });
+  const [uploaded, setUploaded] = useState("");
+  const [artworkName, setArtworkName] = useState("");
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiStatus, setAiStatus] = useState("AI object wrap is off");
+  const [classes, setClasses] = useState<string[]>([]);
+  const [objectClass, setObjectClass] = useState("");
+  const [mask, setMask] = useState<{ width: number; height: number; legend: Record<string, number[]>; data: Uint8ClampedArray } | null>(null);
+  const [direction, setDirection] = useState("");
+  const [worldAR, setWorldAR] = useState(false);
+  const [worldARSupported, setWorldARSupported] = useState(false);
+  const xrCleanup = useRef<(() => void) | null>(null);
   const reset = () => { setScale(100); setRotation(0); setSpot({ x: 50, y: 49 }); };
 
   useEffect(() => {
@@ -347,10 +405,182 @@ function CameraPage() {
     window.scrollTo(0, 0);
     return () => {
       request.current++;
+      xrCleanup.current?.();
       stream.current?.getTracks().forEach(track => track.stop());
       stream.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const xr = (navigator as Navigator & { xr?: { isSessionSupported?: (mode: string) => Promise<boolean> } }).xr;
+    let alive = true;
+    xr?.isSessionSupported?.("immersive-ar").then(value => { if (alive) setWorldARSupported(value); }).catch(() => { if (alive) setWorldARSupported(false); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!aiEnabled) { setAiStatus("AI object wrap is off"); return; }
+    let alive = true;
+    let timer = 0;
+    let model: import("@tensorflow-models/deeplab").SemanticSegmentation | null = null;
+    setAiStatus(uploaded ? "Loading AI to understand your artwork…" : camera === "live" ? "Loading the on-device AI model…" : "Turn on the camera or upload artwork to scan.");
+    if (!uploaded && camera !== "live") return;
+    (async () => {
+      try {
+        const tf = await import("@tensorflow/tfjs");
+        await tf.ready();
+        const deeplab = await import("@tensorflow-models/deeplab");
+        model = await deeplab.load({ base: "pascal", quantizationBytes: 2 });
+        if (!alive) { await model.dispose(); return; }
+        setAiStatus("Looking for an object…");
+        const scan = async () => {
+          const currentVideo = video.current;
+          if (!alive) return;
+          const input = camera === "live" && currentVideo && currentVideo.readyState >= 2 ? currentVideo : uploaded && uploadImage.current?.complete ? uploadImage.current : null;
+          if (input && !inferBusy.current) {
+            inferBusy.current = true;
+            try {
+              const result = await model!.segment(input);
+              if (alive) {
+                const names = Object.keys(result.legend).filter(name => name.toLowerCase() !== "background");
+                const areas = new Map(names.map(name => [name, 0]));
+                const colorNames = new Map(names.map(name => [result.legend[name].join(","), name]));
+                for (let i = 0; i < result.width * result.height; i++) {
+                  const offset = i * 4;
+                  const name = colorNames.get(`${result.segmentationMap[offset]},${result.segmentationMap[offset + 1]},${result.segmentationMap[offset + 2]}`);
+                  if (name) areas.set(name, (areas.get(name) || 0) + 1);
+                }
+                names.sort((a, b) => (areas.get(b) || 0) - (areas.get(a) || 0));
+                setMask({ width: result.width, height: result.height, legend: result.legend, data: result.segmentationMap });
+                setClasses(names);
+                setObjectClass(current => names.includes(current) ? current : names[0] || "");
+                setAiStatus(names.length ? `AI found ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}` : "No clear object yet — try another image or move the camera slowly");
+              }
+            } catch { if (alive) setAiStatus("AI scan hit a snag. Try moving the camera or reload the model."); }
+            finally { inferBusy.current = false; }
+          }
+          if (alive && camera === "live" && !uploaded) timer = window.setTimeout(scan, 1000);
+        };
+        scan();
+      } catch (error) { if (alive) setAiStatus(`Could not load the AI model: ${error instanceof Error ? error.message.slice(0, 100) : "check your connection"}`); }
+    })();
+    return () => { alive = false; window.clearTimeout(timer); model?.dispose(); };
+  }, [aiEnabled, camera, uploaded]);
+
+  useEffect(() => {
+    const canvas = wrapCanvas.current;
+    if (!canvas || !mask || !objectClass || !uploadImage.current?.complete) return;
+    const color = mask.legend[objectClass]; if (!color) return;
+    canvas.width = mask.width; canvas.height = mask.height;
+    const ctx = canvas.getContext("2d"); if (!ctx) return;
+    const pixels = new ImageData(mask.width, mask.height);
+    let minX = mask.width, minY = mask.height, maxX = -1, maxY = -1;
+    const rowBounds = Array.from({ length: mask.height }, () => [mask.width, -1]);
+    for (let i = 0; i < mask.width * mask.height; i++) {
+      const source = i * 4;
+      if (mask.data[source] === color[0] && mask.data[source + 1] === color[1] && mask.data[source + 2] === color[2]) {
+        pixels.data[source + 3] = 255;
+        const x = i % mask.width, y = Math.floor(i / mask.width);
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        rowBounds[y][0] = Math.min(rowBounds[y][0], x); rowBounds[y][1] = Math.max(rowBounds[y][1], x);
+      }
+    }
+    if (maxX < 0) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+    const img = uploadImage.current;
+    const maskCanvas = document.createElement("canvas"); maskCanvas.width = mask.width; maskCanvas.height = mask.height;
+    maskCanvas.getContext("2d")!.putImageData(pixels, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const inputIsArtwork = uploaded && camera !== "live";
+    const sourceY0 = inputIsArtwork ? 0 : minY;
+    const sourceYSpan = inputIsArtwork ? mask.height : maxY - minY + 1;
+    for (let y = minY; y <= maxY; y++) {
+      const [left, right] = rowBounds[y];
+      if (right < left) continue;
+      const sourceY = (y - sourceY0) / sourceYSpan * img.naturalHeight;
+      const sourceHeight = Math.max(1, img.naturalHeight / sourceYSpan);
+      ctx.drawImage(img, 0, sourceY, img.naturalWidth, sourceHeight, left, y, right - left + 1, 1.25);
+    }
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.drawImage(maskCanvas, 0, 0);
+    ctx.globalCompositeOperation = "source-atop";
+    const curvature = ctx.createLinearGradient(minX, 0, maxX, 0);
+    curvature.addColorStop(0, "rgba(0,0,0,.52)"); curvature.addColorStop(0.16, "rgba(0,0,0,.15)"); curvature.addColorStop(0.5, "rgba(255,255,255,.08)"); curvature.addColorStop(0.84, "rgba(0,0,0,.15)"); curvature.addColorStop(1, "rgba(0,0,0,.52)");
+    ctx.fillStyle = curvature; ctx.fillRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    ctx.globalCompositeOperation = "source-over";
+  }, [mask, objectClass, uploaded, camera]);
+
+  function chooseArtwork(file?: File) {
+    if (!file || !file.type.startsWith("image/")) return;
+    const url = URL.createObjectURL(file); setUploaded(url); setArtworkName(file.name);
+    const img = new Image(); img.onload = () => { uploadImage.current = img; setMask(current => current ? { ...current } : null); }; img.src = url;
+  }
+  const promptStyle = (() => {
+    const idea = direction.toLowerCase();
+    if (/mono|black and white|noir/.test(idea)) return "grayscale(1) contrast(1.12)";
+    if (/warm|gold|sun|autumn|amber/.test(idea)) return "sepia(.35) saturate(1.35) hue-rotate(-8deg)";
+    if (/dream|soft|pastel|gentle/.test(idea)) return "saturate(.82) brightness(1.12)";
+    if (/cosmic|neon|cyber|electric/.test(idea)) return "saturate(1.65) hue-rotate(18deg) contrast(1.08)";
+    if (/ocean|ice|cool|blue/.test(idea)) return "saturate(1.25) hue-rotate(28deg)";
+    return "none";
+  })();
+  const aiMessage = aiEnabled && camera !== "live" && uploaded
+    ? `${aiStatus}. Camera preview is off, so this is a cutout from your upload; enable the camera to wrap it onto a live object.`
+    : aiStatus;
+
+  async function startWorldAR() {
+    const xr = (navigator as Navigator & { xr?: { requestSession?: (mode: string, options: object) => Promise<any> } }).xr;
+    if (!xr?.requestSession) { setMessage("World AR is not supported in this browser. Try Chrome on an ARCore compatible Android phone."); return; }
+    let session: any;
+    try {
+      session = await xr.requestSession("immersive-ar", { requiredFeatures: ["hit-test"], optionalFeatures: ["anchors"] });
+      const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x000000, 0); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType("local");
+      renderer.domElement.style.cssText = "position:fixed;inset:0;width:100vw;height:100dvh;z-index:9999;touch-action:none";
+      document.body.appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 2); keyLight.position.set(1, 3, 2); scene.add(keyLight);
+      const xrCamera = new THREE.PerspectiveCamera();
+      const reticle = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.12, 32), new THREE.MeshBasicMaterial({ color: 0xb8efcf }));
+      reticle.rotation.x = -Math.PI / 2; reticle.matrixAutoUpdate = false; scene.add(reticle);
+      const artwork = new THREE.Group(); artwork.matrixAutoUpdate = false; artwork.visible = false; scene.add(artwork);
+      if (uploaded) {
+        const texture = await new THREE.TextureLoader().loadAsync(uploaded);
+        texture.encoding = THREE.sRGBEncoding;
+        const ratio = texture.image.width / texture.image.height;
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.65 * ratio, 0.65), new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }));
+        artwork.add(plane);
+      } else {
+        const sculpture = new THREE.Mesh(new THREE.TorusKnotGeometry(0.18, 0.055, 100, 14), new THREE.MeshStandardMaterial({ color: [0x74dff0, 0xb995ff, 0xe87eaf][selected], metalness: 0.45, roughness: 0.22, emissive: [0x164955, 0x392252, 0x54283e][selected], emissiveIntensity: 0.6 }));
+        artwork.add(sculpture);
+      }
+      await renderer.xr.setSession(session);
+      const viewerSpace = await session.requestReferenceSpace("viewer");
+      const hitSource = await session.requestHitTestSource({ space: viewerSpace });
+      let placed = false;
+      let latestHit: any = null;
+      const place = () => { if (latestHit) { artwork.matrix.fromArray(latestHit.transform.matrix); artwork.visible = true; placed = true; } };
+      session.addEventListener("select", place);
+      session.addEventListener("end", () => {
+        renderer.setAnimationLoop(null); hitSource.cancel(); renderer.dispose(); renderer.domElement.remove(); setWorldAR(false); xrCleanup.current = null;
+      }, { once: true });
+      renderer.setAnimationLoop((_time, frame) => {
+        if (frame && !placed) {
+          const referenceSpace = renderer.xr.getReferenceSpace();
+          const hits = referenceSpace ? frame.getHitTestResults(hitSource) : [];
+          latestHit = hits[0]?.getPose(referenceSpace!);
+          if (latestHit) { reticle.matrix.fromArray(latestHit.transform.matrix); reticle.visible = true; artwork.matrix.fromArray(latestHit.transform.matrix); artwork.visible = true; }
+          else { reticle.visible = false; artwork.visible = false; }
+        }
+        renderer.render(scene, xrCamera);
+      });
+      xrCleanup.current = () => { if (session && session.visibilityState !== "ended") void session.end(); };
+      setWorldAR(true); setMessage("");
+    } catch (error) {
+      if (session) void session.end().catch(() => undefined);
+      setMessage(error instanceof Error ? `Couldn’t start world AR: ${error.message}` : "Couldn’t start world AR. Check camera permission and AR support.");
+    }
+  }
 
   function stopCamera() {
     request.current++;
@@ -402,11 +632,16 @@ function CameraPage() {
           <div>
             <p className="mb-2 flex items-center gap-2 text-xs font-semibold tracking-[.16em] text-[#b8efcf]"><Icon name="spark" size={15} /> ARTIFEX STUDIO</p>
             <h1 ref={heading} tabIndex={-1} className="text-4xl tracking-tight sm:text-5xl">Art in your space.</h1>
-            <p className="mt-2 text-sm text-[#adb9b3]">Choose a piece, then place it in your camera view.</p>
+            <p className="mt-2 text-sm text-[#adb9b3]">On a supported phone, scan a surface, place your art, then walk around it.</p>
           </div>
-          <button className={`${camera === "off" ? "button-primary" : "button-secondary"} !text-sm`} onClick={camera === "off" ? startCamera : stopCamera}>
-            <Icon name={camera === "off" ? "camera" : "close"} size={18} /> {camera === "off" ? "Enable camera" : camera === "starting" ? "Cancel camera request" : "Turn off camera"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button className={`${camera === "off" ? "button-secondary" : "button-secondary"} !text-sm`} onClick={camera === "off" ? startCamera : stopCamera}>
+              <Icon name={camera === "off" ? "camera" : "close"} size={18} /> {camera === "off" ? "Enable camera" : camera === "starting" ? "Cancel camera request" : "Turn off camera"}
+            </button>
+            <button className="button-primary !text-sm" onClick={startWorldAR} disabled={worldAR} title={worldARSupported ? "Start camera tracked AR" : "Requires a browser and phone with WebXR AR support"}>
+              <Icon name="compass" size={18} /> {worldAR ? "AR is running" : worldARSupported ? "Start world AR" : "Try phone AR"}
+            </button>
+          </div>
         </div>
         {message && <p role="status" className="mb-4 rounded-xl border border-[#7b6242] bg-[#2c231a] px-4 py-3 text-sm text-[#ffe1b9]">{message}</p>}
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_318px]">
@@ -414,10 +649,9 @@ function CameraPage() {
             <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
               <defs>
                 <linearGradient id="room-wall" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stopColor="#466359" /><stop offset="1" stopColor="#212b2d" /></linearGradient>
-                <linearGradient id="room-floor" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stopColor="#242b2b" /><stop offset="1" stopColor="#101718" /></linearGradient>
               </defs>
               <path d="M0 0h1000v640H0Z" fill="url(#room-wall)" /><path d="M814 0h186v640H814Z" fill="#263230" />
-              <path d="M0 440h814l186-65v265H0Z" fill="url(#room-floor)" />
+              <path d="M0 440h814l186-65v265H0Z" fill="#192120" />
               <path d="M0 440h814l186-65M240 440 32 640m392-200-67 200m235-200 77 200m84-200 250 168M0 485h1000M0 550h1000" stroke="#d0e3d8" strokeOpacity=".14" />
               <path d="M25 0h110v427H25Z" fill="#c4f1e0" opacity=".09" /><path d="M148 0h31v426h-31Z" fill="#c4f1e0" opacity=".06" />
             </svg>
@@ -440,15 +674,24 @@ function CameraPage() {
             />
             <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.36),transparent_23%,transparent_73%,rgba(0,0,0,.42))]" />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] text-[#ebfaf2]"><div className="scan-corners"><i /><i /><i /><i /></div></div>
-            <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
-              <ThreeArtwork selected={selected} />
-            </div>
+            {uploaded && aiEnabled && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the detected ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: camera === "live" ? "soft-light" : "normal", opacity: camera === "live" ? 0.94 : 1 }} />}
+            {!(uploaded && aiEnabled && objectClass) && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
+              {uploaded ? <img src={uploaded} alt="" style={{ filter: promptStyle }} className="size-full rounded-xl object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,.6)]" /> : <ThreeArtwork selected={selected} />}
+            </div>}
             <div role="status" className="pointer-events-none absolute top-5 left-5 z-10 flex items-center gap-2 rounded-full border border-white/20 bg-[#0a1010]/90 px-3 py-2 text-xs font-medium text-[#e1efe8]">
               <span className={`size-2 rounded-full ${camera === "live" ? "bg-emerald-300" : "bg-[#b4b9dd]"}`} /> {camera === "live" ? "Camera live" : camera === "starting" ? "Waiting for camera permission" : "Sample scene"}
             </div>
             <p className="pointer-events-none absolute right-4 bottom-5 left-4 z-10 mx-auto w-fit rounded-lg bg-[#0a1010]/90 px-3 py-2 text-center text-sm text-[#e1efe8]">Click or tap the scene to move the artwork</p>
           </section>
           <aside className="rounded-[22px] border border-white/10 bg-[#111615] p-4 sm:p-5" aria-label="Artwork controls">
+            <input ref={uploadInput} hidden type="file" accept="image/*" onChange={event => chooseArtwork(event.currentTarget.files?.[0])} />
+            <button className="mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#91c8aa]/50 bg-[#17201b] px-3 text-sm text-[#dff5e8]" onClick={() => uploadInput.current?.click()}><Icon name="upload" size={17} /> {artworkName || "Upload your artwork"}</button>
+            {uploaded && <button className="mb-3 min-h-10 text-xs text-[#b8efcf] underline" onClick={() => { setUploaded(""); setArtworkName(""); setAiEnabled(false); }}>Clear uploaded art</button>}
+            <button aria-pressed={aiEnabled} onClick={() => { const next = !aiEnabled; setAiEnabled(next); setMask(null); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${aiEnabled ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}><Icon name="spark" size={16} /> {aiEnabled ? "AI object wrap: on" : "Scan live object with AI"}</button>
+            <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{aiMessage}</p>
+            {aiEnabled && classes.length > 0 && <label className="mb-1 block text-xs text-[#b8c5cf]">Detected object<select value={objectClass} onChange={event => setObjectClass(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-[#101615] px-2 text-sm text-white">{classes.map(name => <option key={name}>{name}</option>)}</select></label>}
+            {aiEnabled && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">AI starts the camera, selects the largest visible object, maps your artwork across its changing silhouette, and shades the edges for a curved wrap effect. Keep one object centered and well lit.</p>}
+            {uploaded && <label className="mb-4 block text-xs text-[#b8c5b0]">Creative direction<input value={direction} onChange={event => setDirection(event.target.value)} placeholder="dreamy, warm, cosmic, ocean, monochrome…" className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /><span className="mt-1 block text-[#84928a]">Direction applies a matching visual treatment to your image.</span></label>}
             <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-lg font-medium">Select artwork</h2><span className="rounded-full border border-white/15 px-2 py-1 text-xs text-[#b8efcf]">3 pieces</span></div>
             <div className="grid gap-2">
               {cameraWorks.map((work, index) => <button key={work.title} aria-pressed={index === selected} onClick={() => setSelected(index)} className={`flex min-h-16 items-center gap-3 rounded-xl border p-2 text-left ${index === selected ? "border-[#89beaa] bg-[#1d302a]" : "border-white/10 hover:bg-white/5"}`}>
@@ -464,7 +707,7 @@ function CameraPage() {
             </div>
           </aside>
         </div>
-        <p className="mt-4 text-sm text-[#adb9b3]">Your camera stays on your device. Artwork is a screen overlay, not anchored to a surface.</p>
+        <p className="mt-4 text-sm text-[#adb9b3]">AI silhouette segmentation runs on this device. On compatible Android phones, World AR uses hit testing to place artwork on detected surfaces and keep it fixed as you move. {direction && `Visual treatment: “${direction}”. `}Object wrapping requires a depth mesh and is not available in this browser build.</p>
       </main>
     </div>
   );
@@ -500,4 +743,5 @@ export default function App() {
     </div>
   );
 }
+
 
