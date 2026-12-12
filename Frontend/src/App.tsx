@@ -459,7 +459,9 @@ function CameraPage() {
             } catch { if (alive) setAiStatus("AI scan hit a snag. Try moving the camera or reload the model."); }
             finally { inferBusy.current = false; }
           }
-          if (alive && camera === "live" && !uploaded) timer = window.setTimeout(scan, 1000);
+          // Keep refreshing the mask while the camera is live, even when an
+          // artwork has been uploaded. Otherwise we only capture one stale frame.
+          if (alive && camera === "live") timer = window.setTimeout(scan, 500);
         };
         scan();
       } catch (error) { if (alive) setAiStatus(`Could not load the AI model: ${error instanceof Error ? error.message.slice(0, 100) : "check your connection"}`); }
@@ -524,7 +526,7 @@ function CameraPage() {
     return "none";
   })();
   const aiMessage = aiEnabled && camera !== "live" && uploaded
-    ? `${aiStatus}. Camera preview is off, so this is a cutout from your upload; enable the camera to wrap it onto a live object.`
+    ? `Artwork ready. Enable the camera to detect a live object and track its silhouette.`
     : aiStatus;
 
   async function startWorldAR() {
@@ -674,8 +676,8 @@ function CameraPage() {
             />
             <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.36),transparent_23%,transparent_73%,rgba(0,0,0,.42))]" />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] text-[#ebfaf2]"><div className="scan-corners"><i /><i /><i /><i /></div></div>
-            {uploaded && aiEnabled && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the detected ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: camera === "live" ? "soft-light" : "normal", opacity: camera === "live" ? 0.94 : 1 }} />}
-            {!(uploaded && aiEnabled && objectClass) && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
+            {uploaded && aiEnabled && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.94 }} />}
+            {!(uploaded && aiEnabled && camera === "live" && objectClass) && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
               {uploaded ? <img src={uploaded} alt="" style={{ filter: promptStyle }} className="size-full rounded-xl object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,.6)]" /> : <ThreeArtwork selected={selected} />}
             </div>}
             <div role="status" className="pointer-events-none absolute top-5 left-5 z-10 flex items-center gap-2 rounded-full border border-white/20 bg-[#0a1010]/90 px-3 py-2 text-xs font-medium text-[#e1efe8]">
@@ -690,7 +692,7 @@ function CameraPage() {
             <button aria-pressed={aiEnabled} onClick={() => { const next = !aiEnabled; setAiEnabled(next); setMask(null); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${aiEnabled ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}><Icon name="spark" size={16} /> {aiEnabled ? "AI object wrap: on" : "Scan live object with AI"}</button>
             <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{aiMessage}</p>
             {aiEnabled && classes.length > 0 && <label className="mb-1 block text-xs text-[#b8c5cf]">Detected object<select value={objectClass} onChange={event => setObjectClass(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-[#101615] px-2 text-sm text-white">{classes.map(name => <option key={name}>{name}</option>)}</select></label>}
-            {aiEnabled && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">AI starts the camera, selects the largest visible object, maps your artwork across its changing silhouette, and shades the edges for a curved wrap effect. Keep one object centered and well lit.</p>}
+            {aiEnabled && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">Keep one well-lit object centered. The on-device model tracks its silhouette and updates the artwork mask as it moves. For stronger tracking, use a supported phone with the rear camera.</p>}
             {uploaded && <label className="mb-4 block text-xs text-[#b8c5b0]">Creative direction<input value={direction} onChange={event => setDirection(event.target.value)} placeholder="dreamy, warm, cosmic, ocean, monochrome…" className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /><span className="mt-1 block text-[#84928a]">Direction applies a matching visual treatment to your image.</span></label>}
             <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-lg font-medium">Select artwork</h2><span className="rounded-full border border-white/15 px-2 py-1 text-xs text-[#b8efcf]">3 pieces</span></div>
             <div className="grid gap-2">
@@ -707,7 +709,7 @@ function CameraPage() {
             </div>
           </aside>
         </div>
-        <p className="mt-4 text-sm text-[#adb9b3]">AI silhouette segmentation runs on this device. On compatible Android phones, World AR uses hit testing to place artwork on detected surfaces and keep it fixed as you move. {direction && `Visual treatment: “${direction}”. `}Object wrapping requires a depth mesh and is not available in this browser build.</p>
+        <p className="mt-4 text-sm text-[#adb9b3]">AI silhouette tracking and artwork masking run on this device while the camera is live. On compatible Android phones, World AR places artwork on detected surfaces and keeps it fixed as you move. This build wraps artwork to a tracked 2D silhouette; full 3D wrapping around depth and hidden sides needs a device depth mesh. {direction && `Visual treatment: “${direction}”.`}</p>
       </main>
     </div>
   );
