@@ -1,4 +1,4 @@
- 1 file changed, 119 insertions(+), 4 deletions(-)
+ 1 file changed, 135 insertions(+), 12 deletions(-)
 import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 
@@ -373,6 +373,41 @@ function ThreeArtwork({ selected }: { selected: number }) {
   return fallback ? <CameraArt index={selected} /> : <canvas ref={canvas} className="size-full" aria-hidden="true" />;
 }
 
+type HandPoint = { x: number; y: number; z?: number };
+type MediaPipeResults = { multiHandLandmarks?: HandPoint[][] };
+type MediaPipeHands = {
+  setOptions(options: Record<string, number | boolean>): void;
+  onResults(callback: (results: MediaPipeResults) => void): void;
+  send(input: { image: HTMLVideoElement }): Promise<void>;
+  close(): void | Promise<void>;
+};
+type MediaPipeHandsConstructor = new (options: { locateFile: (file: string) => string }) => MediaPipeHands;
+let mediaPipeHandsLoad: Promise<MediaPipeHandsConstructor> | null = null;
+
+function loadMediaPipeHands() {
+  const w = window as Window & { Hands?: MediaPipeHandsConstructor };
+  if (w.Hands) return Promise.resolve(w.Hands);
+  if (!mediaPipeHandsLoad) mediaPipeHandsLoad = new Promise<MediaPipeHandsConstructor>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js";
+    script.crossOrigin = "anonymous";
+    script.onload = () => w.Hands ? resolve(w.Hands) : reject(new Error("Hand tracking failed to initialize"));
+    script.onerror = () => reject(new Error("Could not download the hand tracking model"));
+    document.head.appendChild(script);
+  }).catch(error => { mediaPipeHandsLoad = null; throw error; });
+  return mediaPipeHandsLoad;
+}
+
+function convexHull(points: HandPoint[]) {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o: HandPoint, a: HandPoint, b: HandPoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: HandPoint[] = [], upper: HandPoint[] = [];
+  for (const point of sorted) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) lower.pop(); lower.push(point); }
+  for (const point of sorted.reverse()) { while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) upper.pop(); upper.push(point); }
+  lower.pop(); upper.pop();
+  return lower.concat(upper);
+}
+
 function CameraPage() {
   const heading = useRef<HTMLHeadingElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -391,6 +426,9 @@ function CameraPage() {
   const [uploaded, setUploaded] = useState("");
   const [artworkName, setArtworkName] = useState("");
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [handMode, setHandMode] = useState(false);
+  const [handPoints, setHandPoints] = useState<HandPoint[] | null>(null);
+  const [handStatus, setHandStatus] = useState("");
   const [surfaceFit, setSurfaceFit] = useState(false);
   const [surfaceRect, setSurfaceRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const surfaceDragStart = useRef<{ x: number; y: number } | null>(null);
@@ -407,6 +445,79 @@ function CameraPage() {
   const [worldARSupported, setWorldARSupported] = useState(false);
   const xrCleanup = useRef<(() => void) | null>(null);
   const reset = () => { setScale(100); setRotation(0); setSpot({ x: 50, y: 49 }); };
+
+  useEffect(() => {
+    if (!handMode || camera !== "live" || !uploaded) { setHandPoints(null); return; }
+    let alive = true, busy = false, timer = 0;
+    let hands: MediaPipeHands | null = null;
+    let previous: HandPoint[] | null = null;
+    setHandStatus("Loading hand tracker…");
+    (async () => {
+      try {
+        const Hands = await loadMediaPipeHands();
+        if (!alive) return;
+        hands = new Hands({ locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}` });
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.55, minTrackingConfidence: 0.5 });
+        hands.onResults(results => {
+          if (!alive) return;
+          const points = results.multiHandLandmarks?.[0];
+          if (!points?.length) { previous = null; setHandPoints(null); setHandStatus("Show one open hand in the center of the camera."); return; }
+          const smoothed = points.map((point, index) => ({
+            x: previous ? previous[index].x * 0.35 + point.x * 0.65 : point.x,
+            y: previous ? previous[index].y * 0.35 + point.y * 0.65 : point.y,
+            z: point.z,
+          }));
+          previous = smoothed;
+          setHandPoints(smoothed);
+          setHandStatus("Hand locked — move it slowly to keep the artwork aligned.");
+        });
+        setHandStatus("Show one open hand in the center of the camera.");
+        const scan = async () => {
+          if (!alive) return;
+          const source = video.current;
+          if (!busy && source && source.readyState >= 2) {
+            busy = true;
+            try { await hands?.send({ image: source }); }
+            catch { if (alive) setHandStatus("Hand tracking paused — keep your hand visible and try again."); }
+            finally { busy = false; }
+          }
+          if (alive) timer = window.setTimeout(scan, 65);
+        };
+        void scan();
+      } catch (error) {
+        if (alive) setHandStatus(error instanceof Error ? error.message : "Hand tracker could not start.");
+      }
+    })();
+    return () => { alive = false; window.clearTimeout(timer); void hands?.close(); };
+  }, [handMode, camera, uploaded]);
+
+  useEffect(() => {
+    const canvas = wrapCanvas.current;
+    if (!canvas || !handMode || camera !== "live" || !handPoints || !uploadImage.current?.complete) return;
+    const source = video.current;
+    const width = source?.videoWidth || 0, height = source?.videoHeight || 0;
+    if (!width || !height) return;
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    const points = convexHull(handPoints).map(point => ({ x: point.x * width, y: point.y * height }));
+    if (points.length < 3) return;
+    const minX = Math.min(...points.map(point => point.x)), maxX = Math.max(...points.map(point => point.x));
+    const minY = Math.min(...points.map(point => point.y)), maxY = Math.max(...points.map(point => point.y));
+    const boxWidth = maxX - minX, boxHeight = maxY - minY;
+    if (boxWidth < width * 0.035 || boxHeight < height * 0.04) return;
+    ctx.drawImage(uploadImage.current, minX, minY, boxWidth, boxHeight);
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.beginPath(); ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+    ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = "source-atop";
+    const shade = ctx.createRadialGradient(minX + boxWidth * 0.5, minY + boxHeight * 0.52, boxHeight * 0.08, minX + boxWidth * 0.5, minY + boxHeight * 0.52, Math.max(boxWidth, boxHeight) * 0.72);
+    shade.addColorStop(0, "rgba(255,255,255,.12)"); shade.addColorStop(0.7, "rgba(0,0,0,.04)"); shade.addColorStop(1, "rgba(0,0,0,.38)");
+    ctx.fillStyle = shade; ctx.fillRect(minX, minY, boxWidth, boxHeight);
+    ctx.globalCompositeOperation = "source-over";
+  }, [handMode, camera, handPoints, uploaded]);
 
   // Track the manually selected surface in camera frames using normalized
   // cross-correlation of its visual texture. This keeps a flat target such as
@@ -533,6 +644,7 @@ function CameraPage() {
   }, []);
 
   useEffect(() => {
+    if (handMode) return;
     if (!aiEnabled) { setAiStatus("AI object wrap is off"); return; }
     let alive = true;
     let timer = 0;
@@ -583,11 +695,11 @@ function CameraPage() {
       } catch (error) { if (alive) setAiStatus(`Could not load the AI model: ${error instanceof Error ? error.message.slice(0, 100) : "check your connection"}`); }
     })();
     return () => { alive = false; window.clearTimeout(timer); model?.dispose(); };
-  }, [aiEnabled, camera, uploaded]);
+  }, [aiEnabled, camera, uploaded, handMode]);
 
   useEffect(() => {
     const canvas = wrapCanvas.current;
-    if (!canvas || !mask || !objectClass || !uploadImage.current?.complete) return;
+    if (handMode || !canvas || !mask || !objectClass || !uploadImage.current?.complete) return;
     const color = mask.legend[objectClass]; if (!color) return;
     canvas.width = mask.width; canvas.height = mask.height;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
@@ -649,12 +761,17 @@ function CameraPage() {
     curvature.addColorStop(0, "rgba(0,0,0,.52)"); curvature.addColorStop(0.16, "rgba(0,0,0,.15)"); curvature.addColorStop(0.5, "rgba(255,255,255,.08)"); curvature.addColorStop(0.84, "rgba(0,0,0,.15)"); curvature.addColorStop(1, "rgba(0,0,0,.52)");
     ctx.fillStyle = curvature; ctx.fillRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
     ctx.globalCompositeOperation = "source-over";
-  }, [mask, objectClass, uploaded, camera]);
+  }, [mask, objectClass, uploaded, camera, handMode]);
 
   function chooseArtwork(file?: File) {
     if (!file || !file.type.startsWith("image/")) return;
     const url = URL.createObjectURL(file); setUploaded(url); setArtworkName(file.name);
     const img = new Image(); img.onload = () => { uploadImage.current = img; setMask(current => current ? { ...current } : null); }; img.src = url;
+  }
+  function useSampleArtwork() {
+    const url = "/artifex-city-ar.png";
+    setUploaded(url); setArtworkName("City light sample");
+    const img = new Image(); img.onload = () => { uploadImage.current = img; }; img.src = url;
   }
   const promptStyle = (() => {
     const idea = direction.toLowerCase();
@@ -838,10 +955,12 @@ function CameraPage() {
             />
             <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.36),transparent_23%,transparent_73%,rgba(0,0,0,.42))]" />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] text-[#ebfaf2]"><div className="scan-corners"><i /><i /><i /><i /></div></div>
-            {uploaded && aiEnabled && !surfaceFit && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.94 }} />}
-            {uploaded && surfaceFit && camera === "live" && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02 && <div aria-label="Artwork fitted to selected flat surface" className="pointer-events-none absolute z-[5] overflow-hidden rounded-md border border-[#b8efcf]/80 shadow-[0_0_18px_rgba(184,239,207,.28)]" style={{ left: `${surfaceRect.left * 100}%`, top: `${surfaceRect.top * 100}%`, width: `${surfaceRect.width * 100}%`, height: `${surfaceRect.height * 100}%`, transform: `rotate(${rotation}deg)` }}><img src={uploaded} alt="" className="size-full object-fill" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.9 }} /><div className="pointer-events-none absolute inset-0 bg-[linear-gradient(100deg,rgba(0,0,0,.24),transparent_22%,rgba(255,255,255,.08)_52%,rgba(0,0,0,.3))]" /></div>}
+            {uploaded && handMode && camera === "live" && handPoints && <canvas ref={wrapCanvas} aria-label="Artwork wrapped to the tracked hand" className="pointer-events-none absolute inset-0 z-[5] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.96 }} />}
+            {uploaded && !handMode && aiEnabled && !surfaceFit && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.94 }} />}
+            {uploaded && !handMode && surfaceFit && camera === "live" && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02 && <div aria-label="Artwork fitted to selected flat surface" className="pointer-events-none absolute z-[5] overflow-hidden rounded-md border border-[#b8efcf]/80 shadow-[0_0_18px_rgba(184,239,207,.28)]" style={{ left: `${surfaceRect.left * 100}%`, top: `${surfaceRect.top * 100}%`, width: `${surfaceRect.width * 100}%`, height: `${surfaceRect.height * 100}%`, transform: `rotate(${rotation}deg)` }}><img src={uploaded} alt="" className="size-full object-fill" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.9 }} /><div className="pointer-events-none absolute inset-0 bg-[linear-gradient(100deg,rgba(0,0,0,.24),transparent_22%,rgba(255,255,255,.08)_52%,rgba(0,0,0,.3))]" /></div>}
+            {handMode && uploaded && camera === "live" && !handPoints && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Show your open hand in the center of the camera</p>}
             {surfaceFit && uploaded && camera === "live" && (!surfaceRect || surfaceRect.width < 0.02 || surfaceRect.height < 0.02) && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Drag over the keyboard or another flat surface</p>}
-            {!(uploaded && camera === "live" && ((aiEnabled && objectClass && !surfaceFit) || (surfaceFit && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02))) && !(surfaceFit && uploaded && camera === "live") && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
+            {!handMode && !(uploaded && camera === "live" && ((aiEnabled && objectClass && !surfaceFit) || (surfaceFit && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02))) && !(surfaceFit && uploaded && camera === "live") && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
               {uploaded ? <img src={uploaded} alt="" style={{ filter: promptStyle }} className="size-full rounded-xl object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,.6)]" /> : <ThreeArtwork selected={selected} />}
             </div>}
             <div role="status" className="pointer-events-none absolute top-5 left-5 z-10 flex items-center gap-2 rounded-full border border-white/20 bg-[#0a1010]/90 px-3 py-2 text-xs font-medium text-[#e1efe8]">
@@ -852,14 +971,18 @@ function CameraPage() {
           <aside className="rounded-[22px] border border-white/10 bg-[#111615] p-4 sm:p-5" aria-label="Artwork controls">
             <input ref={uploadInput} hidden type="file" accept="image/*" onChange={event => chooseArtwork(event.currentTarget.files?.[0])} />
             <button className="mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#91c8aa]/50 bg-[#17201b] px-3 text-sm text-[#dff5e8]" onClick={() => uploadInput.current?.click()}><Icon name="upload" size={17} /> {artworkName || "Upload your artwork"}</button>
-            {uploaded && <button className="mb-3 min-h-10 text-xs text-[#b8efcf] underline" onClick={() => { setUploaded(""); setArtworkName(""); setAiEnabled(false); }}>Clear uploaded art</button>}
-            <button aria-pressed={aiEnabled} onClick={() => { const next = !aiEnabled; setAiEnabled(next); setMask(null); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${aiEnabled ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}><Icon name="spark" size={16} /> {aiEnabled ? "AI object wrap: on" : "Scan live object with AI"}</button>
-            {uploaded && <button aria-pressed={surfaceFit} disabled={camera !== "live"} onClick={() => { setSurfaceFit(value => !value); setSurfaceRect(null); surfaceSelectionVersion.current++; setTrackingStatus(""); }} className={`mb-3 min-h-11 w-full rounded-xl border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45 ${surfaceFit ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{surfaceFit ? "Cancel surface lock" : "Lock onto keyboard / flat surface"}</button>}
-            <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{aiMessage}</p>
+            {!uploaded && <button className="mb-3 min-h-10 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-xs text-[#b8efcf]" onClick={useSampleArtwork}>Try sample artwork</button>}
+            {uploaded && <button className="mb-3 min-h-10 text-xs text-[#b8efcf] underline" onClick={() => { setUploaded(""); setArtworkName(""); setAiEnabled(false); setHandMode(false); setHandPoints(null); }}>Clear uploaded art</button>}
+            {uploaded && <button aria-pressed={handMode} onClick={() => { const next = !handMode; setHandMode(next); setHandPoints(null); setAiEnabled(false); setMask(null); setSurfaceFit(false); setSurfaceRect(null); setHandStatus(next ? "Starting hand tracking…" : ""); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${handMode ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{handMode ? "Hand wrap: on" : "Wrap artwork on my hand"}</button>}
+            <button aria-pressed={aiEnabled} onClick={() => { const next = !aiEnabled; setAiEnabled(next); if (next) { setHandMode(false); setHandPoints(null); setSurfaceFit(false); } setMask(null); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${aiEnabled ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}><Icon name="spark" size={16} /> {aiEnabled ? "AI object wrap: on" : "Scan live object with AI"}</button>
+            {handMode && <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{handStatus || "Show one open hand in the center of the camera."}</p>}
+            {uploaded && !handMode && <button aria-pressed={surfaceFit} disabled={camera !== "live"} onClick={() => { setSurfaceFit(value => !value); setSurfaceRect(null); surfaceSelectionVersion.current++; setTrackingStatus(""); }} className={`mb-3 min-h-11 w-full rounded-xl border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45 ${surfaceFit ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{surfaceFit ? "Cancel surface lock" : "Lock onto keyboard / flat surface"}</button>}
+            {!handMode && <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{aiMessage}</p>}
             {aiEnabled && classes.length > 0 && <label className="mb-1 block text-xs text-[#b8c5cf]">Detected object<select value={objectClass} onChange={event => setObjectClass(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-[#101615] px-2 text-sm text-white">{classes.map(name => <option key={name}>{name}</option>)}</select></label>}
             {aiEnabled && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">Keep one well-lit object centered. The on-device model tracks its silhouette and updates the artwork mask as it moves. For stronger tracking, use a supported phone with the rear camera.</p>}
-            {uploaded && surfaceFit && trackingStatus && <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{trackingStatus}</p>}
-            {uploaded && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">For a keyboard or other flat object, choose “Lock onto keyboard / flat surface,” then drag around it once. The tracker follows its visual pattern while it stays in view.</p>}
+            {uploaded && !handMode && surfaceFit && trackingStatus && <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{trackingStatus}</p>}
+            {uploaded && !handMode && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">For a keyboard or other flat object, choose “Lock onto keyboard / flat surface,” then drag around it once. The tracker follows its visual pattern while it stays in view.</p>}
+            {handMode && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">Hold one open hand in the center of the live camera. The hand tracker follows your palm and fingers and masks the artwork to your moving hand.</p>}
             {uploaded && <label className="mb-4 block text-xs text-[#b8c5b0]">Creative direction<input value={direction} onChange={event => setDirection(event.target.value)} placeholder="dreamy, warm, cosmic, ocean, monochrome…" className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /><span className="mt-1 block text-[#84928a]">Direction applies a matching visual treatment to your image.</span></label>}
             <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-lg font-medium">Select artwork</h2><span className="rounded-full border border-white/15 px-2 py-1 text-xs text-[#b8efcf]">3 pieces</span></div>
             <div className="grid gap-2">
