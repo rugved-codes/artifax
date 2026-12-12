@@ -1,3 +1,4 @@
+ 1 file changed, 36 insertions(+), 10 deletions(-)
 import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 
@@ -430,7 +431,8 @@ function CameraPage() {
         const tf = await import("@tensorflow/tfjs");
         await tf.ready();
         const deeplab = await import("@tensorflow-models/deeplab");
-        model = await deeplab.load({ base: "pascal", quantizationBytes: 2 });
+        // ADE20K covers more everyday indoor objects than Pascal VOC.
+        model = await deeplab.load({ base: "ade20k", quantizationBytes: 2 });
         if (!alive) { await model.dispose(); return; }
         setAiStatus("Looking for an object…");
         const scan = async () => {
@@ -442,7 +444,8 @@ function CameraPage() {
             try {
               const result = await model!.segment(input);
               if (alive) {
-                const names = Object.keys(result.legend).filter(name => name.toLowerCase() !== "background");
+                const scenery = new Set(["background", "wall", "floor", "ceiling", "sky", "road", "sidewalk", "earth", "field", "grass", "mountain", "sea", "river", "water", "cloud", "building"]);
+                const names = Object.keys(result.legend).filter(name => !scenery.has(name.toLowerCase()));
                 const areas = new Map(names.map(name => [name, 0]));
                 const colorNames = new Map(names.map(name => [result.legend[name].join(","), name]));
                 for (let i = 0; i < result.width * result.height; i++) {
@@ -476,16 +479,40 @@ function CameraPage() {
     canvas.width = mask.width; canvas.height = mask.height;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     const pixels = new ImageData(mask.width, mask.height);
+    const pixelCount = mask.width * mask.height;
+    const labels = new Int32Array(pixelCount);
+    const queue = new Int32Array(pixelCount);
+    let nextLabel = 0, bestLabel = 0, bestScore = 0;
+    for (let i = 0; i < pixelCount; i++) {
+      const source = i * 4;
+      if (labels[i] || mask.data[source] !== color[0] || mask.data[source + 1] !== color[1] || mask.data[source + 2] !== color[2]) continue;
+      const label = ++nextLabel;
+      let head = 0, tail = 0, sumX = 0, sumY = 0;
+      labels[i] = label; queue[tail++] = i;
+      while (head < tail) {
+        const at = queue[head++], x = at % mask.width, y = Math.floor(at / mask.width);
+        sumX += x; sumY += y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || nx >= mask.width || ny < 0 || ny >= mask.height) continue;
+          const ni = ny * mask.width + nx, no = ni * 4;
+          if (labels[ni] || mask.data[no] !== color[0] || mask.data[no + 1] !== color[1] || mask.data[no + 2] !== color[2]) continue;
+          labels[ni] = label; queue[tail++] = ni;
+        }
+      }
+      const cx = sumX / tail / mask.width - 0.5, cy = sumY / tail / mask.height - 0.5;
+      const centerDistance = Math.min(1, Math.hypot(cx, cy) / Math.SQRT1_2);
+      const score = tail * (1.35 - centerDistance);
+      if (score > bestScore) { bestScore = score; bestLabel = label; }
+    }
     let minX = mask.width, minY = mask.height, maxX = -1, maxY = -1;
     const rowBounds = Array.from({ length: mask.height }, () => [mask.width, -1]);
-    for (let i = 0; i < mask.width * mask.height; i++) {
-      const source = i * 4;
-      if (mask.data[source] === color[0] && mask.data[source + 1] === color[1] && mask.data[source + 2] === color[2]) {
-        pixels.data[source + 3] = 255;
-        const x = i % mask.width, y = Math.floor(i / mask.width);
-        minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-        rowBounds[y][0] = Math.min(rowBounds[y][0], x); rowBounds[y][1] = Math.max(rowBounds[y][1], x);
-      }
+    for (let i = 0; i < pixelCount; i++) if (labels[i] === bestLabel && bestLabel) {
+      const source = i * 4, x = i % mask.width, y = Math.floor(i / mask.width);
+      pixels.data[source + 3] = 255;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      rowBounds[y][0] = Math.min(rowBounds[y][0], x); rowBounds[y][1] = Math.max(rowBounds[y][1], x);
     }
     if (maxX < 0) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
     const img = uploadImage.current;
