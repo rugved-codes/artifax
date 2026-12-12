@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import * as THREE from "three";
 
 type IconName = "arrow" | "camera" | "compass" | "upload" | "spark" | "pin" | "close" | "play" | "search" | "heart";
 
@@ -211,6 +212,123 @@ function CameraArt({ index }: { index: number }) {
   );
 }
 
+function ThreeArtwork({ selected }: { selected: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const sceneState = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; art: THREE.Group } | null>(null);
+  const [fallback, setFallback] = useState(false);
+
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: element, alpha: true, antialias: true });
+    } catch {
+      setFallback(true);
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xf2fff9, 0x25203f, 2.1));
+    const key = new THREE.DirectionalLight(0xffffff, 2.3);
+    key.position.set(2, 3, 5);
+    scene.add(key);
+    const rim = new THREE.PointLight(0x8debd0, 2.6, 10);
+    rim.position.set(-3, 1, -2);
+    scene.add(rim);
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 30);
+    camera.position.set(0, 0, 4.5);
+    const art = new THREE.Group();
+    scene.add(art);
+    const resize = () => {
+      const { width, height } = element.getBoundingClientRect();
+      if (!width || !height) return;
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    resize();
+    let frame = 0;
+    const animate = () => {
+      frame = requestAnimationFrame(animate);
+      const time = performance.now() * 0.001;
+      art.rotation.y += 0.003;
+      art.rotation.x = Math.sin(time * 0.6) * 0.08;
+      art.position.y = Math.sin(time * 1.15) * 0.04;
+      renderer.render(scene, camera);
+    };
+    animate();
+    sceneState.current = { renderer, scene, camera, art };
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      art.traverse(object => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach(material => material.dispose());
+        }
+      });
+      renderer.dispose();
+      sceneState.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const art = sceneState.current?.art;
+    if (!art) return;
+    art.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach(material => material.dispose());
+      }
+    });
+    art.clear();
+    const material = (color: number, metalness = 0.45) => new THREE.MeshStandardMaterial({ color, metalness, roughness: 0.24, emissive: color, emissiveIntensity: 0.18 });
+    if (selected === 0) {
+      const points = Array.from({ length: 13 }, (_, i) => {
+        const angle = i / 12 * Math.PI * 2;
+        return new THREE.Vector3(Math.cos(angle) * (0.75 + 0.2 * Math.sin(angle * 2)), Math.sin(angle * 1.5) * 0.55, Math.sin(angle) * 0.7);
+      });
+      const curve = new THREE.CatmullRomCurve3(points, true, "catmullrom", 0.35);
+      const ribbon = new THREE.Mesh(new THREE.TubeGeometry(curve, 180, 0.075, 14, true), material(0x74dff0, 0.78));
+      art.add(ribbon);
+      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 1), material(0xe8fbff, 0.65));
+      art.add(core);
+    } else if (selected === 1) {
+      const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.48, 0.13, 180, 18, 2, 3), material(0xb995ff, 0.7));
+      art.add(knot);
+      for (let i = 0; i < 3; i++) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.87 + i * 0.12, 0.018, 10, 100), new THREE.MeshBasicMaterial({ color: i === 1 ? 0xf6a4df : 0x8acbff, transparent: true, opacity: 0.82 }));
+        ring.rotation.set(0.55 + i * 0.55, i * 0.7, i * 0.28);
+        art.add(ring);
+      }
+    } else {
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.34, 32, 24), material(0xe87eaf, 0.58));
+      art.add(core);
+      [0, 1, 2].forEach(i => {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.78 + i * 0.12, 0.035, 12, 100), material([0xffd48b, 0xff8cbd, 0xa98cff][i], 0.72));
+        ring.rotation.set(i * 0.72, i * 0.9, i * 0.34);
+        art.add(ring);
+      });
+      for (let i = 0; i < 5; i++) {
+        const bead = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), material(0xffe8c2, 0.35));
+        const angle = i * Math.PI * 0.4;
+        bead.position.set(Math.cos(angle) * 1.05, Math.sin(angle * 1.6) * 0.42, Math.sin(angle) * 0.8);
+        art.add(bead);
+      }
+    }
+    art.scale.setScalar(0.8);
+  }, [selected]);
+
+  return fallback ? <CameraArt index={selected} /> : <canvas ref={canvas} className="size-full" aria-hidden="true" />;
+}
+
 function CameraPage() {
   const heading = useRef<HTMLHeadingElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -323,7 +441,7 @@ function CameraPage() {
             <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.36),transparent_23%,transparent_73%,rgba(0,0,0,.42))]" />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] text-[#ebfaf2]"><div className="scan-corners"><i /><i /><i /><i /></div></div>
             <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
-              <CameraArt index={selected} />
+              <ThreeArtwork selected={selected} />
             </div>
             <div role="status" className="pointer-events-none absolute top-5 left-5 z-10 flex items-center gap-2 rounded-full border border-white/20 bg-[#0a1010]/90 px-3 py-2 text-xs font-medium text-[#e1efe8]">
               <span className={`size-2 rounded-full ${camera === "live" ? "bg-emerald-300" : "bg-[#b4b9dd]"}`} /> {camera === "live" ? "Camera live" : camera === "starting" ? "Waiting for camera permission" : "Sample scene"}
@@ -382,3 +500,4 @@ export default function App() {
     </div>
   );
 }
+
