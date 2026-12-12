@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 
 type IconName = "arrow" | "camera" | "compass" | "upload" | "spark" | "pin" | "close" | "play" | "search" | "heart";
 
@@ -25,7 +27,7 @@ const drops = [
   { title: "Portal Studies No. 4", artist: "Studio Kibo", place: "Civic Arts Walk", distance: "2.1 km", image: "sculpture", position: "100% 100%" },
 ];
 
-type CommunityDrop = { id: string; title: string; artist: string; place: string; prompt: string; image: string; createdAt: number };
+type CommunityDrop = { id: string; title: string; artist: string; place: string; prompt: string; image: string; createdAt: number; lat?: number; lng?: number };
 const DROP_KEY = "artifex-community-drops-v1";
 function readDrops(): CommunityDrop[] {
   try { return JSON.parse(localStorage.getItem(DROP_KEY) || "[]") as CommunityDrop[]; } catch { return []; }
@@ -34,8 +36,10 @@ async function smallImage(file: File): Promise<string> {
   const bitmap = await createImageBitmap(file);
   const ratio = Math.min(1, 900 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * ratio)); canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+  canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+  canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
   return canvas.toDataURL("image/jpeg", 0.78);
 }
 
@@ -50,14 +54,24 @@ function CreateModal({ close }: { close: () => void }) {
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
   const [place, setPlace] = useState("");
+  const [lat, setLat] = useState("");
+  const [lng, setLng] = useState("");
+  const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [step, setStep] = useState(1);
+  function useMyLocation() {
+    if (!navigator.geolocation) { setError("Location services are not available in this browser."); return; }
+    setLocating(true); setError("");
+    navigator.geolocation.getCurrentPosition(position => {
+      setLat(position.coords.latitude.toFixed(6)); setLng(position.coords.longitude.toFixed(6)); setLocating(false);
+    }, () => { setLocating(false); setError("Location access was blocked or unavailable. You can enter coordinates manually."); }, { enableHighAccuracy: true, timeout: 10000 });
+  }
   async function publish() {
     if (!file) return;
     setSaving(true); setError("");
     try {
-      const item: CommunityDrop = { id: crypto.randomUUID(), title: title.trim() || file.name.replace(/\.[^.]+$/, ""), artist: "You", place: place.trim() || "Anywhere · local draft", prompt: prompt.trim(), image: await smallImage(file), createdAt: Date.now() };
+      const item: CommunityDrop = { id: crypto.randomUUID(), title: title.trim() || file.name.replace(/\.[^.]+$/, ""), artist: "You", place: place.trim() || "Anywhere · local draft", prompt: prompt.trim(), image: await smallImage(file), createdAt: Date.now(), lat: lat ? Number(lat) : undefined, lng: lng ? Number(lng) : undefined };
       const saved = [item, ...readDrops()].slice(0, 12);
       localStorage.setItem(DROP_KEY, JSON.stringify(saved));
       window.dispatchEvent(new Event("artifex-drops-updated"));
@@ -87,10 +101,11 @@ function CreateModal({ close }: { close: () => void }) {
             <div className="modal-note"><Icon name="spark" size={16} /><p><b>Your work stays yours.</b> You control the location, attribution, availability, and support options.</p></div>
           </>
         ) : (
-          <div className="location-step">
-            <div className="map-grid"><span className="map-pin"><Icon name="pin" /></span><span className="map-ring" /></div>
-            <label><Icon name="search" size={17} /><input value={place} onChange={e => setPlace(e.target.value)} placeholder="Place name or anywhere (optional)" autoFocus /></label>
-            <p className="absolute right-4 bottom-4 left-4 rounded-lg bg-[#0a1010]/90 p-3 text-xs leading-relaxed text-[#d4ddd8]">Choose any place name to describe where people might find it. This prototype saves drops on this device; publishing to a shared public map needs a connected server.</p>
+          <div className="location-step location-step-form">
+            <label><Icon name="search" size={17} /><input value={place} onChange={e => setPlace(e.target.value)} placeholder="Place name, e.g. McCallion Library" autoFocus /></label>
+            <button type="button" className="location-use-button" onClick={useMyLocation} disabled={locating}><Icon name="pin" size={16} /> {locating ? "Finding location…" : "Use my current location"}</button>
+            <div className="coordinate-grid"><label>Latitude<input type="number" step="any" value={lat} onChange={e => setLat(e.target.value)} placeholder="49.1915" /></label><label>Longitude<input type="number" step="any" value={lng} onChange={e => setLng(e.target.value)} placeholder="-122.8494" /></label></div>
+            <p className="location-help">Coordinates appear as a real pin on the live map. Location is stored only in this browser until a shared backend is connected.</p>
           </div>
         )}
         {error && <p role="alert" className="mt-3 text-sm text-amber-200">{error}</p>}
@@ -106,7 +121,7 @@ function Header({ create }: { create: () => void }) {
       <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}><Logo /></button>
       <nav>
         <a href="#discover">Discover</a>
-        <a href="#live-map">Live map</a>
+        <a href="#map">Live map</a>
         <a href="#artists">For artists</a>
         <a href="#about">How it works</a>
       </nav>
@@ -150,7 +165,7 @@ function Discover() {
   const [filter, setFilter] = useState("Near you");
   const [liked, setLiked] = useState<string[]>([]);
   const [community, setCommunity] = useState<CommunityDrop[]>([]);
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(() => window.location.hash === "#map");
   useEffect(() => { const update = () => setCommunity(readDrops()); update(); window.addEventListener("artifex-drops-updated", update); return () => window.removeEventListener("artifex-drops-updated", update); }, []);
   return (
     <section className="discover section" id="discover">
@@ -715,31 +730,65 @@ function CameraPage() {
 }
 
 const liveLocations = [
-  { name: "McCallion Library", area: "Surrey Centre", distance: "0.4 km", art: "Chromatic Memory", artist: "Lina Ortega", x: 31, y: 34, color: "#79d9bd" },
-  { name: "Celebration Square", area: "Surrey Civic District", distance: "0.9 km", art: "Flora Frequencies", artist: "Aya Nakamura", x: 55, y: 58, color: "#a6a1ed" },
-  { name: "Woodlands Secondary School", area: "Fleetwood", distance: "2.3 km", art: "Portal Studies No. 4", artist: "Studio Kibo", x: 76, y: 25, color: "#e4b78d" },
+  { id: "mccallion", name: "McCallion Library", area: "Surrey Centre", distance: "0.4 km", art: "Chromatic Memory", artist: "Lina Ortega", lat: 49.1915, lng: -122.8494, image: "/artifex-sculptures.png", color: "#79d9bd" },
+  { id: "celebration", name: "Celebration Square", area: "Surrey Civic District", distance: "0.9 km", art: "Flora Frequencies", artist: "Aya Nakamura", lat: 49.1881, lng: -122.8474, image: "/artifex-city-ar.png", color: "#a6a1ed" },
+  { id: "woodlands", name: "Woodlands Secondary School", area: "Fleetwood", distance: "2.3 km", art: "Portal Studies No. 4", artist: "Studio Kibo", lat: 49.1568, lng: -122.8012, image: "/artifex-sculptures.png", color: "#e4b78d" },
 ];
 
 function LiveMap() {
-  const [selected, setSelected] = useState(0);
-  const location = liveLocations[selected];
+  const mapElement = useRef<HTMLDivElement>(null);
+  const map = useRef<L.Map | null>(null);
+  const markers = useRef<L.Marker[]>([]);
+  const [selected, setSelected] = useState("mccallion");
+  const [community, setCommunity] = useState<CommunityDrop[]>([]);
+
+  useEffect(() => {
+    const update = () => setCommunity(readDrops().filter(drop => typeof drop.lat === "number" && typeof drop.lng === "number"));
+    update(); window.addEventListener("artifex-drops-updated", update);
+    return () => window.removeEventListener("artifex-drops-updated", update);
+  }, []);
+
+  const allLocations = [...liveLocations, ...community.map(drop => ({ id: drop.id, name: drop.place, area: "Community artwork", distance: "Nearby", art: drop.title, artist: drop.artist, lat: drop.lat!, lng: drop.lng!, image: drop.image, color: "#f2a9bd" }))];
+  const location = allLocations.find(item => item.id === selected) || allLocations[0];
+
+  useEffect(() => {
+    if (!mapElement.current || map.current) return;
+    map.current = L.map(mapElement.current, { zoomControl: true, attributionControl: true }).setView([49.1915, -122.841], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 }).addTo(map.current);
+  }, []);
+
+  useEffect(() => {
+    if (!map.current) return;
+    markers.current.forEach(marker => marker.remove()); markers.current = [];
+    allLocations.forEach(item => {
+      const icon = L.divIcon({ className: "artifex-leaflet-marker", html: `<span style="--marker-color:${item.color}"><svg viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></svg></span>`, iconSize: [44, 44], iconAnchor: [22, 42] });
+      const marker = L.marker([item.lat, item.lng], { icon }).addTo(map.current!);
+      marker.bindPopup(`<b>${item.art}</b><br>${item.name}`);
+      marker.on("click", () => setSelected(item.id));
+      markers.current.push(marker);
+    });
+  }, [community]);
+
+  useEffect(() => {
+    if (!map.current || !location) return;
+    map.current.flyTo([location.lat, location.lng], 15, { duration: 0.8 });
+  }, [location]);
+
+  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${location.lat},${location.lng}`;
+
   return (
     <section className="live-map" id="live-map" aria-label="Live art map">
-      <div className="live-map-heading"><div><span className="kicker">LIVE IN SURREY</span><h2>Find art in your space.</h2></div><span className="live-map-status"><i /> 3 experiences nearby</span></div>
+      <div className="live-map-heading"><div><span className="kicker">LIVE IN SURREY</span><h2>Find art in your space.</h2></div><span className="live-map-status"><i /> {allLocations.length} experiences nearby</span></div>
       <div className="live-map-layout">
-        <div className="map-canvas" aria-label="Map of featured Artifex locations">
-          <div className="map-road road-one" /><div className="map-road road-two" /><div className="map-road road-three" />
-          <div className="map-district district-one">SURREY CENTRAL</div><div className="map-district district-two">FLEETWOOD</div>
-          {liveLocations.map((place, index) => <button key={place.name} className={`map-marker ${selected === index ? "selected" : ""}`} style={{ left: `${place.x}%`, top: `${place.y}%`, "--marker-color": place.color } as React.CSSProperties} onClick={() => setSelected(index)} aria-label={`View ${place.name}: ${place.art}`} aria-pressed={selected === index}><span><Icon name="pin" size={16} /></span><b>{index + 1}</b></button>)}
-        </div>
+        <div ref={mapElement} className="real-map-canvas" aria-label="OpenStreetMap of Artifex locations" />
         <aside className="map-location-panel">
           <div className="map-location-tabs" role="list" aria-label="Artwork locations">
-            {liveLocations.map((place, index) => <button key={place.name} role="listitem" className={selected === index ? "active" : ""} onClick={() => setSelected(index)}><span>{String(index + 1).padStart(2, "0")}</span><strong>{place.name}</strong></button>)}
+            {allLocations.map((place, index) => <button key={place.id} role="listitem" className={selected === place.id ? "active" : ""} onClick={() => setSelected(place.id)}><span>{String(index + 1).padStart(2, "0")}</span><strong>{place.name}</strong></button>)}
           </div>
-          <div className="selected-location" key={location.name}>
+          <div className="selected-location" key={location.id}>
             <small>SELECTED LOCATION · {location.distance}</small><h3>{location.name}</h3><p>{location.area}</p>
-            <div className="location-art"><div className="location-art-preview" style={{ "--preview-color": location.color } as React.CSSProperties}><Icon name="spark" size={28} /></div><div><small>NOW LIVE</small><strong>{location.art}</strong><span>by {location.artist}</span></div></div>
-            <a className="button-primary" href="#ar"><Icon name="camera" size={17} /> View with AR <Icon name="arrow" size={16} /></a>
+            <div className="location-art"><img className="location-art-preview" src={location.image} alt="" /><div><small>NOW LIVE</small><strong>{location.art}</strong><span>by {location.artist}</span></div></div>
+            <div className="map-location-actions"><a className="button-primary" href="#ar"><Icon name="camera" size={17} /> View with AR</a><a className="button-secondary" href={directionsUrl} target="_blank" rel="noreferrer"><Icon name="pin" size={16} /> Directions</a></div>
           </div>
         </aside>
       </div>
@@ -774,7 +823,6 @@ export default function App() {
       </main>
       <Footer create={() => setCreateOpen(true)} />
       {createOpen && <CreateModal close={() => setCreateOpen(false)} />}
-      <LiveMap />
     </div>
   );
 }
