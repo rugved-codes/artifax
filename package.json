@@ -2,7 +2,12 @@
   "name": "artifex-ar-demo",
   "version": "0.1.0",
   "private": true,
-  "scripts": { "dev": "next dev", "build": "next build", "start": "next start", "lint": "next lint" },
+  "scripts": {
+    "dev": "pnpm --dir Frontend install --frozen-lockfile && pnpm --dir Frontend dev",
+    "build": "pnpm --dir Frontend install --frozen-lockfile && pnpm --dir Frontend build",
+    "start": "pnpm --dir Frontend preview",
+    "lint": "pnpm --dir Frontend exec tsc --noEmit"
+  },
   "dependencies": {
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.17.10",
@@ -15,3 +20,4 @@
   },
   "devDependencies": { "@types/node": "^22.10.2", "@types/react": "^18.3.12", "@types/three": "0.151.0", "typescript": "^5.7.2" }
 }
+
