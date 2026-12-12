@@ -104,7 +104,7 @@ function CreateModal({ close }: { close: () => void }) {
           <div className="location-step location-step-form">
             <label><Icon name="search" size={17} /><input value={place} onChange={e => setPlace(e.target.value)} placeholder="Place name, e.g. McCallion Library" autoFocus /></label>
             <button type="button" className="location-use-button" onClick={useMyLocation} disabled={locating}><Icon name="pin" size={16} /> {locating ? "Finding location…" : "Use my current location"}</button>
-            <div className="coordinate-grid"><label>Latitude<input type="number" step="any" value={lat} onChange={e => setLat(e.target.value)} placeholder="49.1915" /></label><label>Longitude<input type="number" step="any" value={lng} onChange={e => setLng(e.target.value)} placeholder="-122.8494" /></label></div>
+            <div className="coordinate-grid"><label>Latitude<input type="number" step="any" value={lat} onChange={e => setLat(e.target.value)} placeholder="43.5899" /></label><label>Longitude<input type="number" step="any" value={lng} onChange={e => setLng(e.target.value)} placeholder="-79.6441" /></label></div>
             <p className="location-help">Coordinates appear as a real pin on the live map. Location is stored only in this browser until a shared backend is connected.</p>
           </div>
         )}
@@ -731,9 +731,9 @@ function CameraPage() {
 }
 
 const liveLocations = [
-  { id: "mccallion", name: "McCallion Library", area: "Surrey Centre", distance: "0.4 km", art: "Chromatic Memory", artist: "Lina Ortega", lat: 49.1915, lng: -122.8494, image: "/artifex-sculptures.png", color: "#79d9bd" },
-  { id: "celebration", name: "Celebration Square", area: "Surrey Civic District", distance: "0.9 km", art: "Flora Frequencies", artist: "Aya Nakamura", lat: 49.1881, lng: -122.8474, image: "/artifex-city-ar.png", color: "#a6a1ed" },
-  { id: "woodlands", name: "Woodlands Secondary School", area: "Fleetwood", distance: "2.3 km", art: "Portal Studies No. 4", artist: "Studio Kibo", lat: 49.1568, lng: -122.8012, image: "/artifex-sculptures.png", color: "#e4b78d" },
+  { id: "mccallion", name: "Hazel McCallion Central Library", area: "Downtown Mississauga", distance: "0.4 km", art: "Chromatic Memory", artist: "Lina Ortega", lat: 43.5899, lng: -79.6441, image: "/artifex-sculptures.png", color: "#79d9bd" },
+  { id: "celebration", name: "Celebration Square, Mississauga", area: "City Centre", distance: "0.9 km", art: "Flora Frequencies", artist: "Aya Nakamura", lat: 43.5903, lng: -79.6450, image: "/artifex-city-ar.png", color: "#a6a1ed" },
+  { id: "woodlands", name: "Woodlands Secondary School", area: "Erindale · Mississauga", distance: "5.8 km", art: "Portal Studies No. 4", artist: "Studio Kibo", lat: 43.5501, lng: -79.6802, image: "/artifex-sculptures.png", color: "#e4b78d" },
 ];
 
 function LiveMap() {
@@ -754,7 +754,7 @@ function LiveMap() {
 
   useEffect(() => {
     if (!mapElement.current || map.current) return;
-    map.current = L.map(mapElement.current, { zoomControl: true, attributionControl: true }).setView([49.1915, -122.841], 13);
+    map.current = L.map(mapElement.current, { zoomControl: true, attributionControl: true }).setView([43.5903, -79.6450], 13);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 }).addTo(map.current);
   }, []);
 
@@ -779,7 +779,7 @@ function LiveMap() {
 
   return (
     <section className="live-map" id="live-map" aria-label="Live art map">
-      <div className="live-map-heading"><div><span className="kicker">LIVE IN SURREY</span><h2>Find art in your space.</h2></div><span className="live-map-status"><i /> {allLocations.length} experiences nearby</span></div>
+      <div className="live-map-heading"><div><span className="kicker">LIVE IN MISSISSAUGA, ONTARIO</span><h2>Find art in your space.</h2></div><span className="live-map-status"><i /> {allLocations.length} experiences nearby</span></div>
       <div className="live-map-layout">
         <div ref={mapElement} className="real-map-canvas" aria-label="OpenStreetMap of Artifex locations" />
         <aside className="map-location-panel">
