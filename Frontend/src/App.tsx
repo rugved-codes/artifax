@@ -111,7 +111,6 @@ function Header({ create }: { create: () => void }) {
         <a href="#about">How it works</a>
       </nav>
       <div className="header-actions">
-        <button className="search-action" aria-label="Search Artifex"><Icon name="search" size={18} /></button>
         <button className="create-action" onClick={create}><Icon name="spark" size={15} /> Create a drop <span>↗</span></button>
       </div>
     </header>
@@ -128,7 +127,7 @@ function Hero() {
         <p>Turn original artwork into interactive experiences that live in the real world. Built for independent creators, discovered by everyone.</p>
         <div className="hero-actions">
           <a id="try-artifex" className="button-primary !text-sm" href="#ar"><Icon name="camera" size={18} /> Try ARtifex now <Icon name="arrow" size={17} /></a>
-          <a className="button-secondary !text-sm" href="#discover"><Icon name="compass" size={18} /> Explore nearby</a>
+          <a className="button-secondary !text-sm" href="#live-map"><Icon name="compass" size={18} /> Explore nearby</a>
         </div>
         <div className="hero-trust"><div className="avatar-stack"><i /><i /><i /></div><p><b>2,400+</b> independent artists<br />already placing new worlds</p></div>
       </div>
