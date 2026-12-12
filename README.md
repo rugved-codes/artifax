@@ -1,6 +1,11 @@
-<p align="left">
-  <img src="assets/logo.png" alt="Artifax Logo" width="120" align="left" hspace="20">
-  <h1>Artifax</h1>
-  A new way to see art in reality
-</p>
-<br clear="left"/>
+<table>
+  <tr>
+    <td width="160" align="center" valign="middle">
+      <img src="assets/logo.png" alt="Artifax Logo" width="140">
+    </td>
+    <td valign="middle">
+      <h2>Artifax</h2>
+      <p>A new way to see art in reality</p>
+    </td>
+  </tr>
+</table>
