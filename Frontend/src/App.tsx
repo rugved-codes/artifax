@@ -116,16 +116,40 @@ function CreateModal({ close }: { close: () => void }) {
 }
 
 function Header({ create }: { create: () => void }) {
+  const [activeTab, setActiveTab] = useState("discover");
   return (
     <header className="site-header">
       <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}><Logo /></button>
-      <nav>
-        <a href="#discover">Discover</a>
-        <a href="#map">Live map</a>
-        <a href="#artists">For artists</a>
-        <a href="#about">How it works</a>
+      <nav style={{ position: "absolute", left: "50%", transform: "translateX(-50%)" }}>
+      <a
+        href="#"
+        className={activeTab === "discover" ? "active-tab" : ""}
+        onClick={(e) => {
+          e.preventDefault();
+          setActiveTab("discover");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      >
+        Discover
+      </a>
+
+      <a
+        href="#discover"
+        className={activeTab === "map" ? "active-tab" : ""}
+        onClick={() => setActiveTab("map")}
+      >
+        Live map
+      </a>
+
+      <a
+        href="#artists"
+        className={activeTab === "artists" ? "active-tab" : ""}
+        onClick={() => setActiveTab("artists")}
+      >
+        How it works
+      </a>
       </nav>
-      <div className="header-actions">
+      <div className="header-actions" style={{ marginLeft: "auto", gridColumn: "3", justifySelf: "end" }}>
         <button className="create-action" onClick={create}><Icon name="spark" size={15} /> Create a drop <span>↗</span></button>
       </div>
     </header>
@@ -142,9 +166,8 @@ function Hero() {
         <p>Turn original artwork into interactive experiences that live in the real world. Built for independent creators, discovered by everyone.</p>
         <div className="hero-actions">
           <a id="try-artifex" className="button-primary !text-sm" href="#ar"><Icon name="camera" size={18} /> Try ARtifex now <Icon name="arrow" size={17} /></a>
-          <a className="button-secondary !text-sm" href="#live-map"><Icon name="compass" size={18} /> Explore nearby</a>
+          <a className="button-secondary !text-sm" href="#nearby"><Icon name="compass" size={18} /> Explore nearby</a>
         </div>
-        <div className="hero-trust"><div className="avatar-stack"><i /><i /><i /></div><p><b>2,400+</b> independent artists<br />already placing new worlds</p></div>
       </div>
       <div className="hero-visual">
         <img src="/artifex-city-ar.png" alt="People experiencing a luminous augmented reality artwork in a city plaza" />
@@ -156,7 +179,6 @@ function Hero() {
           <div className="location-tag"><Icon name="pin" size={15} /> Harbor Plaza · 1.2 km</div>
         </div>
       </div>
-      <div className="hero-index"><span>01</span><i /><span>04</span></div>
     </section>
   );
 }
@@ -169,30 +191,12 @@ function Discover() {
   useEffect(() => { const update = () => setCommunity(readDrops()); update(); window.addEventListener("artifex-drops-updated", update); return () => window.removeEventListener("artifex-drops-updated", update); }, []);
   return (
     <section className="discover section" id="discover">
-      <div className="section-title">
+      <div className="section-title" id="nearby" style={{ scrollMarginTop: "210px" }}>
         <div><span className="kicker">EXPLORE THE LIVING GALLERY</span><h2>Art is happening<br />all around you.</h2></div>
         <p>Discover creator-owned experiences anchored to walls, plazas, parks, and unexpected corners of your city.</p>
       </div>
-      <div className="filter-bar" id="map">
-        <div>{["Near you", "New", "Most viewed", "Permanent"].map(item => <button className={filter === item ? "active" : ""} onClick={() => setFilter(item)} key={item}>{item}</button>)}</div>
-        <button className="map-button" aria-expanded={mapOpen} onClick={() => setMapOpen(current => !current)}><Icon name="pin" size={16} /> {mapOpen ? "Hide live map" : "View live map"}</button>
-      </div>
-      {mapOpen && <LiveMap />}
-      <div className="drop-grid">
-        {community.map((drop, index) => <article className="drop-card" key={drop.id}>
-          <div className="drop-image" style={{ backgroundImage: `url(${drop.image})` }}><span className="distance"><i /> YOUR DROP</span><button className={liked.includes(drop.id) ? "liked" : ""} onClick={() => setLiked(current => current.includes(drop.id) ? current.filter(item => item !== drop.id) : [...current, drop.id])} aria-label={`Save ${drop.title}`}><Icon name="heart" size={18} /></button></div>
-          <div className="drop-meta"><div><small>YOUR DROP 0{index + 1}</small><h3>{drop.title}</h3><p>{drop.artist}{drop.prompt ? ` · ${drop.prompt}` : ""}</p></div><div className="place"><Icon name="pin" size={14} /><span>{drop.place}</span></div></div>
-        </article>)}
-        {drops.map((drop, index) => (
-          <article className="drop-card" key={drop.title}>
-            <div className={`drop-image ${drop.image}`} style={drop.position ? { backgroundPosition: drop.position } : undefined}>
-              <span className="distance"><i /> LIVE · {drop.distance}</span>
-              <button className={liked.includes(drop.title) ? "liked" : ""} onClick={() => setLiked(current => current.includes(drop.title) ? current.filter(item => item !== drop.title) : [...current, drop.title])} aria-label={`Save ${drop.title}`}><Icon name="heart" size={18} /></button>
-              <div className="scan-brackets" />
-            </div>
-            <div className="drop-meta"><div><small>DROP 0{index + 1}</small><h3>{drop.title}</h3><p>{drop.artist}</p></div><div className="place"><Icon name="pin" size={14} /><span>{drop.place}</span></div></div>
-          </article>
-        ))}
+      <div id="map">
+        <LiveMap />
       </div>
     </section>
   );
@@ -200,35 +204,22 @@ function Discover() {
 
 function CreatorSection({ create }: { create: () => void }) {
   return (
-    <section className="creator-section" id="artists">
+    <section className="creator-section" id="artists" style={{ scrollMarginTop: "175px" }}>
       <div className="creator-art">
         <div className="source-card"><span>YOUR ORIGINAL</span><div className="source-art" /></div>
         <div className="transform-line"><Icon name="spark" size={18} /><i /></div>
         <div className="world-card"><span>YOUR WORLD</span><img src="/artifex-city-ar.png" alt="" /></div>
       </div>
       <div className="creator-copy">
-        <span className="kicker">BUILT FOR INDEPENDENT ARTISTS</span>
-        <h2>From your studio<br />to the street.</h2>
-        <p>You make the art. Artifex helps it move beyond the frame—transforming your work into an interactive, location-based experience in minutes.</p>
-        <div className="creator-points">
-          <div><b>01</b><span><strong>Upload your artwork</strong><small>Sketch, illustration, motion, 3D, or photography.</small></span></div>
-          <div><b>02</b><span><strong>Shape it with AI</strong><small>Add motion, depth, sound, and interactive behavior.</small></span></div>
-          <div><b>03</b><span><strong>Place it in the world</strong><small>Anchor it to a real location and publish through AR.</small></span></div>
-        </div>
-        <button className="button-primary" onClick={create}>Create your first drop <Icon name="arrow" size={17} /></button>
-      </div>
-    </section>
-  );
-}
+        <h2>How art comes<br />to life.</h2>
 
-function Values() {
-  return (
-    <section className="values section" id="about">
-      <div><span className="kicker">THE ARTIFEX PROMISE</span><h2>A more open world<br />for art.</h2></div>
-      <div className="value-grid">
-        <article><span>01</span><Icon name="spark" /><h3>Creator owned</h3><p>Your name, your rights, your audience. Every experience keeps the artist at its center.</p></article>
-        <article><span>02</span><Icon name="compass" /><h3>Accessible anywhere</h3><p>No gallery walls or expensive hardware—just a place, a phone, and a new way of seeing.</p></article>
-        <article><span>03</span><Icon name="camera" /><h3>Made for wonder</h3><p>Computer vision and AR turn ordinary spaces into vivid, participatory encounters.</p></article>
+        <p style={{ fontSize: "18px", lineHeight: "1.8", marginTop: "24px" }}>
+          ARTIFEX is a web-based augmented reality application that brings
+          public art to life. Simply open ARTIFEX on your smartphone, point
+          your camera at a public sculpture, and watch as digital 3D artwork
+          appears over the physical piece in real time. Ordinary public
+          artworks become interactive, multidimensional experiences.
+        </p>
       </div>
     </section>
   );
@@ -238,7 +229,7 @@ function Footer({ create }: { create: () => void }) {
   return (
     <footer>
       <div className="footer-cta"><Logo /><h2>Leave your mark<br />on the world.</h2><button onClick={create}>Start creating <Icon name="arrow" /></button></div>
-      <div className="footer-bottom"><span>© 2025 Artifex. The world is your canvas.</span><div><a href="#discover">Discover</a><a href="#artists">For artists</a><a href="#about">About</a><a href="#">Instagram</a></div></div>
+      <div className="footer-bottom"><span>© 2026 Artifex. The world is your canvas.</span></div>
     </footer>
   );
 }
@@ -819,7 +810,6 @@ export default function App() {
         <Hero />
         <Discover />
         <CreatorSection create={() => setCreateOpen(true)} />
-        <Values />
       </main>
       <Footer create={() => setCreateOpen(true)} />
       {createOpen && <CreateModal close={() => setCreateOpen(false)} />}
