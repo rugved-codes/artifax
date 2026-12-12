@@ -1,4 +1,4 @@
- 1 file changed, 29 insertions(+), 4 deletions(-)
+ 1 file changed, 119 insertions(+), 4 deletions(-)
 import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 
@@ -394,6 +394,10 @@ function CameraPage() {
   const [surfaceFit, setSurfaceFit] = useState(false);
   const [surfaceRect, setSurfaceRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const surfaceDragStart = useRef<{ x: number; y: number } | null>(null);
+  const surfaceRectRef = useRef(surfaceRect);
+  surfaceRectRef.current = surfaceRect;
+  const surfaceSelectionVersion = useRef(0);
+  const [trackingStatus, setTrackingStatus] = useState("");
   const [aiStatus, setAiStatus] = useState("AI object wrap is off");
   const [classes, setClasses] = useState<string[]>([]);
   const [objectClass, setObjectClass] = useState("");
@@ -403,6 +407,112 @@ function CameraPage() {
   const [worldARSupported, setWorldARSupported] = useState(false);
   const xrCleanup = useRef<(() => void) | null>(null);
   const reset = () => { setScale(100); setRotation(0); setSpot({ x: 50, y: 49 }); };
+
+  // Track the manually selected surface in camera frames using normalized
+  // cross-correlation of its visual texture. This keeps a flat target such as
+  // a keyboard anchored as the camera shifts, even when semantic AI mislabels it.
+  useEffect(() => {
+    if (camera !== "live" || !surfaceFit) { setTrackingStatus(""); return; }
+    let alive = true;
+    let raf = 0;
+    let lastFrame = 0;
+    const frameWidth = 320;
+    const view = video.current?.parentElement;
+    const viewBox = view?.getBoundingClientRect();
+    const frameHeight = Math.max(180, Math.min(420, Math.round(frameWidth * ((viewBox?.height || 320) / (viewBox?.width || 320)))));
+    const trackerCanvas = document.createElement("canvas");
+    trackerCanvas.width = frameWidth; trackerCanvas.height = frameHeight;
+    const trackerCtx = trackerCanvas.getContext("2d", { willReadFrequently: true });
+    const patchSize = 24;
+    let template: Float32Array | null = null;
+    let tracked: { x: number; y: number; width: number; height: number } | null = null;
+    let currentVersion = -1;
+
+    const drawCamera = () => {
+      const source = video.current;
+      if (!source || !trackerCtx || source.readyState < 2 || !source.videoWidth || !source.videoHeight) return null;
+      const aspect = frameWidth / frameHeight;
+      const sourceAspect = source.videoWidth / source.videoHeight;
+      let sx = 0, sy = 0, sw = source.videoWidth, sh = source.videoHeight;
+      if (sourceAspect > aspect) { sw = source.videoHeight * aspect; sx = (source.videoWidth - sw) / 2; }
+      else { sh = source.videoWidth / aspect; sy = (source.videoHeight - sh) / 2; }
+      trackerCtx.drawImage(source, sx, sy, sw, sh, 0, 0, frameWidth, frameHeight);
+      return trackerCtx.getImageData(0, 0, frameWidth, frameHeight).data;
+    };
+    const normalizedPatch = (pixels: Uint8ClampedArray, box: { x: number; y: number; width: number; height: number }) => {
+      const values = new Float32Array(patchSize * patchSize);
+      let mean = 0;
+      for (let py = 0; py < patchSize; py++) for (let px = 0; px < patchSize; px++) {
+        const x = Math.max(0, Math.min(frameWidth - 1, Math.round(box.x + (px + 0.5) / patchSize * box.width)));
+        const y = Math.max(0, Math.min(frameHeight - 1, Math.round(box.y + (py + 0.5) / patchSize * box.height)));
+        const offset = (y * frameWidth + x) * 4;
+        const luma = pixels[offset] * 0.299 + pixels[offset + 1] * 0.587 + pixels[offset + 2] * 0.114;
+        values[py * patchSize + px] = luma; mean += luma;
+      }
+      mean /= values.length;
+      let norm = 0;
+      for (let i = 0; i < values.length; i++) { values[i] -= mean; norm += values[i] * values[i]; }
+      norm = Math.sqrt(norm) || 1;
+      for (let i = 0; i < values.length; i++) values[i] /= norm;
+      return values;
+    };
+    const correlate = (pixels: Uint8ClampedArray, box: { x: number; y: number; width: number; height: number }) => {
+      if (!template) return -1;
+      const candidate = normalizedPatch(pixels, box);
+      let score = 0;
+      for (let i = 0; i < candidate.length; i++) score += template[i] * candidate[i];
+      return score;
+    };
+
+    const step = (time: number) => {
+      if (!alive) return;
+      raf = requestAnimationFrame(step);
+      if (time - lastFrame < 140) return;
+      lastFrame = time;
+      const pixels = drawCamera();
+      if (!pixels) return;
+      if (surfaceDragStart.current) return;
+
+      if (currentVersion !== surfaceSelectionVersion.current) {
+        const rect = surfaceRectRef.current;
+        currentVersion = surfaceSelectionVersion.current;
+        if (!rect || rect.width < 0.03 || rect.height < 0.03) { template = null; tracked = null; return; }
+        tracked = { x: rect.left * frameWidth, y: rect.top * frameHeight, width: rect.width * frameWidth, height: rect.height * frameHeight };
+        template = normalizedPatch(pixels, tracked);
+        setTrackingStatus("Locking onto the selected surface…");
+        return;
+      }
+      const oldTracked = tracked;
+      if (!template || !oldTracked) return;
+
+      const search = (anchor: { x: number; y: number; width: number; height: number }, radius: number, stride: number, scales: number[]) => {
+        let best = { score: -1, x: anchor.x, y: anchor.y, width: anchor.width, height: anchor.height };
+        for (const scale of scales) {
+          const width = anchor.width * scale, height = anchor.height * scale;
+          const minX = Math.max(0, Math.round(anchor.x + anchor.width / 2 - width / 2 - radius));
+          const maxX = Math.min(frameWidth - width, Math.round(anchor.x + anchor.width / 2 - width / 2 + radius));
+          const minY = Math.max(0, Math.round(anchor.y + anchor.height / 2 - height / 2 - radius));
+          const maxY = Math.min(frameHeight - height, Math.round(anchor.y + anchor.height / 2 - height / 2 + radius));
+          for (let y = minY; y <= maxY; y += stride) for (let x = minX; x <= maxX; x += stride) {
+            const candidate = { x, y, width, height };
+            const score = correlate(pixels, candidate);
+            if (score > best.score) best = { score, ...candidate };
+          }
+        }
+        return best;
+      };
+      let best = search(oldTracked, 42, 5, [0.94, 1, 1.06]);
+      if (best.score < 0.38) best = search(oldTracked, Math.round(frameWidth * 0.16), 8, [0.9, 1, 1.1]);
+      if (best.score >= 0.38) {
+        best = search(best, 5, 1, [best.width / oldTracked.width]);
+        tracked = best;
+        setSurfaceRect({ left: best.x / frameWidth, top: best.y / frameHeight, width: best.width / frameWidth, height: best.height / frameHeight });
+        setTrackingStatus(best.score > 0.55 ? "Locked on — moving with the camera." : "Tracking surface… keep it in view.");
+      } else setTrackingStatus("Target lost — hold the camera still and drag over the surface again.");
+    };
+    raf = requestAnimationFrame(step);
+    return () => { alive = false; cancelAnimationFrame(raf); };
+  }, [camera, surfaceFit]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -706,7 +816,11 @@ function CameraPage() {
                 const x = (event.clientX - bounds.left) / bounds.width, y = (event.clientY - bounds.top) / bounds.height;
                 setSurfaceRect({ left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) });
               }}
-              onPointerUp={() => { surfaceDragStart.current = null; }}
+              onPointerUp={() => {
+                const rect = surfaceRectRef.current;
+                surfaceDragStart.current = null;
+                if (surfaceFit && rect && rect.width > 0.03 && rect.height > 0.03) surfaceSelectionVersion.current++;
+              }}
               onClick={event => {
                 if (surfaceFit) return;
                 if (!event.detail) { setSpot({ x: 50, y: 49 }); return; }
@@ -726,7 +840,7 @@ function CameraPage() {
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] text-[#ebfaf2]"><div className="scan-corners"><i /><i /><i /><i /></div></div>
             {uploaded && aiEnabled && !surfaceFit && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.94 }} />}
             {uploaded && surfaceFit && camera === "live" && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02 && <div aria-label="Artwork fitted to selected flat surface" className="pointer-events-none absolute z-[5] overflow-hidden rounded-md border border-[#b8efcf]/80 shadow-[0_0_18px_rgba(184,239,207,.28)]" style={{ left: `${surfaceRect.left * 100}%`, top: `${surfaceRect.top * 100}%`, width: `${surfaceRect.width * 100}%`, height: `${surfaceRect.height * 100}%`, transform: `rotate(${rotation}deg)` }}><img src={uploaded} alt="" className="size-full object-fill" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.9 }} /><div className="pointer-events-none absolute inset-0 bg-[linear-gradient(100deg,rgba(0,0,0,.24),transparent_22%,rgba(255,255,255,.08)_52%,rgba(0,0,0,.3))]" /></div>}
-            {surfaceFit && uploaded && camera === "live" && !surfaceRect && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Drag over the keyboard or another flat surface</p>}
+            {surfaceFit && uploaded && camera === "live" && (!surfaceRect || surfaceRect.width < 0.02 || surfaceRect.height < 0.02) && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Drag over the keyboard or another flat surface</p>}
             {!(uploaded && camera === "live" && ((aiEnabled && objectClass && !surfaceFit) || (surfaceFit && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02))) && !(surfaceFit && uploaded && camera === "live") && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
               {uploaded ? <img src={uploaded} alt="" style={{ filter: promptStyle }} className="size-full rounded-xl object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,.6)]" /> : <ThreeArtwork selected={selected} />}
             </div>}
@@ -740,11 +854,12 @@ function CameraPage() {
             <button className="mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#91c8aa]/50 bg-[#17201b] px-3 text-sm text-[#dff5e8]" onClick={() => uploadInput.current?.click()}><Icon name="upload" size={17} /> {artworkName || "Upload your artwork"}</button>
             {uploaded && <button className="mb-3 min-h-10 text-xs text-[#b8efcf] underline" onClick={() => { setUploaded(""); setArtworkName(""); setAiEnabled(false); }}>Clear uploaded art</button>}
             <button aria-pressed={aiEnabled} onClick={() => { const next = !aiEnabled; setAiEnabled(next); setMask(null); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${aiEnabled ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}><Icon name="spark" size={16} /> {aiEnabled ? "AI object wrap: on" : "Scan live object with AI"}</button>
-            {uploaded && <button aria-pressed={surfaceFit} disabled={camera !== "live"} onClick={() => { setSurfaceFit(value => !value); setSurfaceRect(null); }} className={`mb-3 min-h-11 w-full rounded-xl border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45 ${surfaceFit ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{surfaceFit ? "Cancel manual surface fit" : "Fit artwork to keyboard / flat surface"}</button>}
+            {uploaded && <button aria-pressed={surfaceFit} disabled={camera !== "live"} onClick={() => { setSurfaceFit(value => !value); setSurfaceRect(null); surfaceSelectionVersion.current++; setTrackingStatus(""); }} className={`mb-3 min-h-11 w-full rounded-xl border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45 ${surfaceFit ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{surfaceFit ? "Cancel surface lock" : "Lock onto keyboard / flat surface"}</button>}
             <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{aiMessage}</p>
             {aiEnabled && classes.length > 0 && <label className="mb-1 block text-xs text-[#b8c5cf]">Detected object<select value={objectClass} onChange={event => setObjectClass(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-[#101615] px-2 text-sm text-white">{classes.map(name => <option key={name}>{name}</option>)}</select></label>}
             {aiEnabled && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">Keep one well-lit object centered. The on-device model tracks its silhouette and updates the artwork mask as it moves. For stronger tracking, use a supported phone with the rear camera.</p>}
-            {uploaded && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">For a keyboard or other flat object, choose “Fit artwork to keyboard / flat surface,” then drag a box over the object in the camera view.</p>}
+            {uploaded && surfaceFit && trackingStatus && <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{trackingStatus}</p>}
+            {uploaded && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">For a keyboard or other flat object, choose “Lock onto keyboard / flat surface,” then drag around it once. The tracker follows its visual pattern while it stays in view.</p>}
             {uploaded && <label className="mb-4 block text-xs text-[#b8c5b0]">Creative direction<input value={direction} onChange={event => setDirection(event.target.value)} placeholder="dreamy, warm, cosmic, ocean, monochrome…" className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /><span className="mt-1 block text-[#84928a]">Direction applies a matching visual treatment to your image.</span></label>}
             <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-lg font-medium">Select artwork</h2><span className="rounded-full border border-white/15 px-2 py-1 text-xs text-[#b8efcf]">3 pieces</span></div>
             <div className="grid gap-2">
