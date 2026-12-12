@@ -143,6 +143,47 @@ footer { padding:80px 6vw 25px; border-top:1px solid var(--line); background:#06
 .map-ring { position:absolute;left:50%;top:45%;width:100px;height:100px;border:1px solid rgba(183,235,207,.4);border-radius:50%;transform:translate(-29%,-29%) rotate(-9deg); }
 .location-step label { position:absolute;left:15px;right:15px;top:15px;height:43px;display:flex;align-items:center;gap:9px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:rgba(10,12,11,.9);color:#79807c; }
 .location-step input { flex:1;background:transparent;outline:0;font-size:10px;color:white; }
+.live-map { margin:-5px 0 38px; padding:18px; border:1px solid var(--line); border-radius:22px; background:#0d1110; }
+.live-map-heading { display:flex; align-items:end; justify-content:space-between; padding:4px 4px 16px; }
+.live-map-heading h2 { margin-top:7px; font:400 32px/1 "Manrope"; letter-spacing:-1.5px; }
+.live-map-status { display:flex; align-items:center; gap:8px; color:#9da8a3; font-size:9px; }
+.live-map-status i { width:7px; height:7px; border-radius:50%; background:#82e3ae; box-shadow:0 0 12px #82e3ae; }
+.live-map-layout { height:430px; display:grid; grid-template-columns:minmax(0,1.55fr) minmax(260px,.45fr); overflow:hidden; border:1px solid var(--line); border-radius:15px; }
+.map-canvas { position:relative; overflow:hidden; background:
+  linear-gradient(32deg, transparent 49.4%, rgba(159,194,177,.09) 49.6%, rgba(159,194,177,.09) 50.4%, transparent 50.6%),
+  linear-gradient(145deg, transparent 44%, rgba(159,194,177,.07) 44.3%, rgba(159,194,177,.07) 45.2%, transparent 45.5%),
+  radial-gradient(circle at 20% 32%,rgba(112,169,139,.12),transparent 18%),
+  radial-gradient(circle at 77% 70%,rgba(112,169,139,.1),transparent 22%),#151d1a; }
+.map-canvas::before { content:""; position:absolute; inset:-20%; background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px); background-size:42px 42px; transform:rotate(-8deg); }
+.map-road { position:absolute; z-index:1; height:13px; border-block:1px solid rgba(207,226,215,.12); background:rgba(223,235,227,.035); box-shadow:0 0 0 5px rgba(5,8,7,.18); }
+.road-one { width:80%; left:-8%; top:48%; transform:rotate(28deg); }
+.road-two { width:72%; right:-12%; top:68%; transform:rotate(-19deg); }
+.road-three { width:56%; left:38%; top:18%; transform:rotate(82deg); }
+.map-district { position:absolute; z-index:1; color:rgba(188,205,196,.38); font:600 8px "Manrope"; letter-spacing:1.8px; }
+.district-one { left:12%; bottom:17%; }
+.district-two { right:9%; top:14%; }
+.map-marker { --marker-color:#79d9bd; position:absolute; z-index:4; width:42px; height:42px; display:grid; place-items:center; transform:translate(-50%,-50%); border:1px solid rgba(255,255,255,.22); border-radius:50% 50% 50% 8px; background:var(--marker-color); color:#09100d; box-shadow:0 8px 28px rgba(0,0,0,.38); transform-origin:center bottom; transition:.18s ease; }
+.map-marker span { display:grid; place-items:center; }
+.map-marker b { position:absolute; right:-5px; top:-5px; width:17px; height:17px; display:grid; place-items:center; border:2px solid #111714; border-radius:50%; background:#edf7f1; font-size:7px; }
+.map-marker.selected { width:52px; height:52px; z-index:5; box-shadow:0 0 0 8px color-mix(in srgb,var(--marker-color) 18%,transparent),0 12px 35px rgba(0,0,0,.45); }
+.map-location-panel { min-width:0; display:flex; flex-direction:column; border-left:1px solid var(--line); background:#101412; }
+.map-location-tabs { display:flex; border-bottom:1px solid var(--line); }
+.map-location-tabs button { min-width:0; height:74px; flex:1; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:5px; padding:8px 10px; border-right:1px solid var(--line); color:#7d8782; text-align:left; }
+.map-location-tabs button:last-child { border-right:0; }
+.map-location-tabs button.active { background:rgba(184,239,207,.07); color:#dfe9e3; }
+.map-location-tabs button span { color:#6ca987; font-size:7px; }
+.map-location-tabs button strong { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:8px; }
+.selected-location { min-height:0; flex:1; display:flex; flex-direction:column; padding:22px; }
+.selected-location>small { color:#83b99f; font-size:7px; letter-spacing:1.1px; }
+.selected-location h3 { margin:8px 0 4px; font:500 18px/1.2 "Manrope"; }
+.selected-location>p { color:#7f8984; font-size:9px; }
+.location-art { margin:18px 0; padding:11px; display:flex; align-items:center; gap:11px; border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,.018); }
+.location-art-preview { --preview-color:#79d9bd; width:64px; height:64px; flex:none; display:grid; place-items:center; border-radius:9px; color:#111714; background:radial-gradient(circle at 35% 30%,#fff,transparent 20%),linear-gradient(135deg,var(--preview-color),#30483f); }
+.location-art>div:last-child { min-width:0; display:flex; flex-direction:column; gap:3px; }
+.location-art small { color:#83b99f; font-size:6px; letter-spacing:1px; }
+.location-art strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
+.location-art span { color:#858f8a; font-size:8px; }
+.selected-location .button-primary { width:100%; margin-top:auto; height:43px; }
 
 @media (max-width:900px) {
   .site-header { grid-template-columns:1fr auto;height:86px;padding:0 18px; }
@@ -163,7 +204,6 @@ footer { padding:80px 6vw 25px; border-top:1px solid var(--line); background:#06
   .value-grid { grid-template-columns:1fr; }
   .footer-cta { grid-template-columns:1fr;gap:40px; }
 }
-
 @media (max-width:560px) {
   .create-action { font-size:0;padding-left:10px; }
   .create-action svg { display:none; }
