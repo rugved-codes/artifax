@@ -1,4 +1,4 @@
- 1 file changed, 36 insertions(+), 10 deletions(-)
+ 1 file changed, 29 insertions(+), 4 deletions(-)
 import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
 
@@ -391,6 +391,9 @@ function CameraPage() {
   const [uploaded, setUploaded] = useState("");
   const [artworkName, setArtworkName] = useState("");
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [surfaceFit, setSurfaceFit] = useState(false);
+  const [surfaceRect, setSurfaceRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const surfaceDragStart = useRef<{ x: number; y: number } | null>(null);
   const [aiStatus, setAiStatus] = useState("AI object wrap is off");
   const [classes, setClasses] = useState<string[]>([]);
   const [objectClass, setObjectClass] = useState("");
@@ -686,14 +689,32 @@ function CameraPage() {
             </svg>
             <video ref={video} muted playsInline className={`pointer-events-none absolute inset-0 size-full object-cover ${camera === "live" ? "" : "opacity-0"}`} />
             <button
-              aria-label="Position artwork in the viewfinder. Use arrow keys to move it or Enter to center it."
-              className="absolute inset-0 z-10 cursor-crosshair rounded-[22px] focus-visible:!outline-offset-[-5px]"
+              aria-label={surfaceFit ? "Drag across the flat surface to fit artwork" : "Position artwork in the viewfinder. Use arrow keys to move it or Enter to center it."}
+              className={`absolute inset-0 z-10 cursor-crosshair rounded-[22px] focus-visible:!outline-offset-[-5px] ${surfaceFit ? "touch-none" : ""}`}
+              onPointerDown={event => {
+                if (!surfaceFit) return;
+                const bounds = event.currentTarget.getBoundingClientRect();
+                const point = { x: (event.clientX - bounds.left) / bounds.width, y: (event.clientY - bounds.top) / bounds.height };
+                surfaceDragStart.current = point;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setSurfaceRect({ left: point.x, top: point.y, width: 0, height: 0 });
+              }}
+              onPointerMove={event => {
+                const start = surfaceDragStart.current;
+                if (!surfaceFit || !start) return;
+                const bounds = event.currentTarget.getBoundingClientRect();
+                const x = (event.clientX - bounds.left) / bounds.width, y = (event.clientY - bounds.top) / bounds.height;
+                setSurfaceRect({ left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) });
+              }}
+              onPointerUp={() => { surfaceDragStart.current = null; }}
               onClick={event => {
+                if (surfaceFit) return;
                 if (!event.detail) { setSpot({ x: 50, y: 49 }); return; }
                 const bounds = event.currentTarget.getBoundingClientRect();
                 setSpot({ x: Math.min(86, Math.max(14, (event.clientX - bounds.left) / bounds.width * 100)), y: Math.min(76, Math.max(24, (event.clientY - bounds.top) / bounds.height * 100)) });
               }}
               onKeyDown={event => {
+                if (surfaceFit) return;
                 const moves: Record<string, [number, number]> = { ArrowUp: [0, -3], ArrowDown: [0, 3], ArrowLeft: [-3, 0], ArrowRight: [3, 0] };
                 const move = moves[event.key];
                 if (!move) return;
@@ -703,8 +724,10 @@ function CameraPage() {
             />
             <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.36),transparent_23%,transparent_73%,rgba(0,0,0,.42))]" />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] text-[#ebfaf2]"><div className="scan-corners"><i /><i /><i /><i /></div></div>
-            {uploaded && aiEnabled && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.94 }} />}
-            {!(uploaded && aiEnabled && camera === "live" && objectClass) && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
+            {uploaded && aiEnabled && !surfaceFit && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.94 }} />}
+            {uploaded && surfaceFit && camera === "live" && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02 && <div aria-label="Artwork fitted to selected flat surface" className="pointer-events-none absolute z-[5] overflow-hidden rounded-md border border-[#b8efcf]/80 shadow-[0_0_18px_rgba(184,239,207,.28)]" style={{ left: `${surfaceRect.left * 100}%`, top: `${surfaceRect.top * 100}%`, width: `${surfaceRect.width * 100}%`, height: `${surfaceRect.height * 100}%`, transform: `rotate(${rotation}deg)` }}><img src={uploaded} alt="" className="size-full object-fill" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.9 }} /><div className="pointer-events-none absolute inset-0 bg-[linear-gradient(100deg,rgba(0,0,0,.24),transparent_22%,rgba(255,255,255,.08)_52%,rgba(0,0,0,.3))]" /></div>}
+            {surfaceFit && uploaded && camera === "live" && !surfaceRect && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Drag over the keyboard or another flat surface</p>}
+            {!(uploaded && camera === "live" && ((aiEnabled && objectClass && !surfaceFit) || (surfaceFit && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02))) && !(surfaceFit && uploaded && camera === "live") && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
               {uploaded ? <img src={uploaded} alt="" style={{ filter: promptStyle }} className="size-full rounded-xl object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,.6)]" /> : <ThreeArtwork selected={selected} />}
             </div>}
             <div role="status" className="pointer-events-none absolute top-5 left-5 z-10 flex items-center gap-2 rounded-full border border-white/20 bg-[#0a1010]/90 px-3 py-2 text-xs font-medium text-[#e1efe8]">
@@ -717,9 +740,11 @@ function CameraPage() {
             <button className="mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#91c8aa]/50 bg-[#17201b] px-3 text-sm text-[#dff5e8]" onClick={() => uploadInput.current?.click()}><Icon name="upload" size={17} /> {artworkName || "Upload your artwork"}</button>
             {uploaded && <button className="mb-3 min-h-10 text-xs text-[#b8efcf] underline" onClick={() => { setUploaded(""); setArtworkName(""); setAiEnabled(false); }}>Clear uploaded art</button>}
             <button aria-pressed={aiEnabled} onClick={() => { const next = !aiEnabled; setAiEnabled(next); setMask(null); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${aiEnabled ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}><Icon name="spark" size={16} /> {aiEnabled ? "AI object wrap: on" : "Scan live object with AI"}</button>
+            {uploaded && <button aria-pressed={surfaceFit} disabled={camera !== "live"} onClick={() => { setSurfaceFit(value => !value); setSurfaceRect(null); }} className={`mb-3 min-h-11 w-full rounded-xl border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45 ${surfaceFit ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{surfaceFit ? "Cancel manual surface fit" : "Fit artwork to keyboard / flat surface"}</button>}
             <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{aiMessage}</p>
             {aiEnabled && classes.length > 0 && <label className="mb-1 block text-xs text-[#b8c5cf]">Detected object<select value={objectClass} onChange={event => setObjectClass(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-[#101615] px-2 text-sm text-white">{classes.map(name => <option key={name}>{name}</option>)}</select></label>}
             {aiEnabled && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">Keep one well-lit object centered. The on-device model tracks its silhouette and updates the artwork mask as it moves. For stronger tracking, use a supported phone with the rear camera.</p>}
+            {uploaded && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">For a keyboard or other flat object, choose “Fit artwork to keyboard / flat surface,” then drag a box over the object in the camera view.</p>}
             {uploaded && <label className="mb-4 block text-xs text-[#b8c5b0]">Creative direction<input value={direction} onChange={event => setDirection(event.target.value)} placeholder="dreamy, warm, cosmic, ocean, monochrome…" className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /><span className="mt-1 block text-[#84928a]">Direction applies a matching visual treatment to your image.</span></label>}
             <div className="mb-4 flex items-center justify-between gap-2"><h2 className="text-lg font-medium">Select artwork</h2><span className="rounded-full border border-white/15 px-2 py-1 text-xs text-[#b8efcf]">3 pieces</span></div>
             <div className="grid gap-2">
