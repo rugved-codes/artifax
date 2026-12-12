@@ -1,0 +1,10 @@
+{
+  "description": "Discover curated 3D art, explore artist details, and preview or place virtual sculptures in your surroundings with an immersive AR camera.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
