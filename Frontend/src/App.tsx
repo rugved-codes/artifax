@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import * as THREE from "three";
+import CelebrationSquare from "./CelebrationSquare";
 
 type IconName = "arrow" | "camera" | "compass" | "upload" | "spark" | "pin" | "close" | "play" | "search" | "heart";
 
@@ -19,211 +20,39 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 
-const drops = [
-  { title: "Flora Frequencies", artist: "Aya Nakamura", place: "Waterfront Plaza", distance: "0.8 km", image: "city" },
-  { title: "Chromatic Memory", artist: "Lina Ortega", place: "Old Market Wall", distance: "1.4 km", image: "sculpture", position: "0% 0%" },
-  { title: "Portal Studies No. 4", artist: "Studio Kibo", place: "Civic Arts Walk", distance: "2.1 km", image: "sculpture", position: "100% 100%" },
-];
-
-type CommunityDrop = { id: string; title: string; artist: string; place: string; prompt: string; image: string; createdAt: number };
-const DROP_KEY = "artifex-community-drops-v1";
-function readDrops(): CommunityDrop[] {
-  try { return JSON.parse(localStorage.getItem(DROP_KEY) || "[]") as CommunityDrop[]; } catch { return []; }
-}
-async function smallImage(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const ratio = Math.min(1, 900 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * ratio)); canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
-  return canvas.toDataURL("image/jpeg", 0.78);
-}
-
-function Logo() {
-  return <span className="logo-crop" aria-label="Artifex">Artifex</span>;
-}
-
-function CreateModal({ close }: { close: () => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState("");
-  const [title, setTitle] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [place, setPlace] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [step, setStep] = useState(1);
-  async function publish() {
-    if (!file) return;
-    setSaving(true); setError("");
-    try {
-      const item: CommunityDrop = { id: crypto.randomUUID(), title: title.trim() || file.name.replace(/\.[^.]+$/, ""), artist: "You", place: place.trim() || "Anywhere · local draft", prompt: prompt.trim(), image: await smallImage(file), createdAt: Date.now() };
-      const saved = [item, ...readDrops()].slice(0, 12);
-      localStorage.setItem(DROP_KEY, JSON.stringify(saved));
-      window.dispatchEvent(new Event("artifex-drops-updated"));
-      close();
-    } catch { setError("This image is too large to save in this browser. Try a smaller image."); }
-    finally { setSaving(false); }
-  }
+function HomePage() {
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && close()}>
-      <div className="create-modal" role="dialog" aria-modal="true" aria-labelledby="create-title">
-        <div className="modal-head">
-          <div><span>CREATE AN AR EXPERIENCE</span><h2 id="create-title">{step === 1 ? "Start with your art." : "Choose its new canvas."}</h2></div>
-          <button onClick={close} aria-label="Close"><Icon name="close" /></button>
-        </div>
-        <div className="step-track"><span className="active">01 Artwork</span><i /><span className={step === 2 ? "active" : ""}>02 Location</span><i /><span>03 Publish</span></div>
-        {step === 1 ? (
-          <>
-            <button className={`upload-zone ${file ? "has-file" : ""}`} onClick={() => input.current?.click()}>
-              <input ref={input} type="file" accept="image/*" hidden onChange={(e) => { const next = e.target.files?.[0]; if (next) { setFile(next); setPreview(URL.createObjectURL(next)); } }} />
-              <span className="upload-icon"><Icon name={file ? "spark" : "upload"} /></span>
-              {preview && <img src={preview} alt="Artwork preview" className="mb-2 max-h-24 max-w-40 rounded-lg object-contain" />}
-              <strong>{file?.name || "Drop your artwork here"}</strong>
-              <small>{file ? "Ready to place in the walking gallery" : "PNG, JPG or WEBP · choose an image"}</small>
-            </button>
-            <label className="mt-3 block text-xs text-[#adb9b3]">Artwork title<input value={title} onChange={e => setTitle(e.target.value)} placeholder="Name this piece" className="mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /></label>
-            <label className="mt-3 block text-xs text-[#adb9b3]">Creative direction for the AI preview<input value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="e.g. make it feel like a floating garden" className="mt-1 min-h-11 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm text-white" /></label>
-            <div className="modal-note"><Icon name="spark" size={16} /><p><b>Your work stays yours.</b> You control the location, attribution, availability, and support options.</p></div>
-          </>
-        ) : (
-          <div className="location-step">
-            <div className="map-grid"><span className="map-pin"><Icon name="pin" /></span><span className="map-ring" /></div>
-            <label><Icon name="search" size={17} /><input value={place} onChange={e => setPlace(e.target.value)} placeholder="Place name or anywhere (optional)" autoFocus /></label>
-            <p className="absolute right-4 bottom-4 left-4 rounded-lg bg-[#0a1010]/90 p-3 text-xs leading-relaxed text-[#d4ddd8]">Choose any place name to describe where people might find it. This prototype saves drops on this device; publishing to a shared public map needs a connected server.</p>
+    <main className="mx-auto min-h-screen max-w-[1440px] px-5 pb-16 pt-6 text-[#f3f6f4] sm:px-10 lg:px-16">
+      <header className="flex min-h-14 items-center justify-between border-b border-white/10 pb-4">
+        <a href="#" className="text-lg font-semibold tracking-[.12em] text-[#c1ebd4]">ARTIFEX</a>
+        <nav aria-label="Main navigation" className="flex items-center gap-2 sm:gap-3">
+          <a href="#ar" className="rounded-xl border border-white/15 px-3 py-2.5 text-xs text-white/85 transition hover:bg-white/10 sm:px-4"><Icon name="camera" size={16} /> <span className="ml-1">Camera AR</span></a>
+          <a href="#square" className="rounded-xl bg-gradient-to-r from-[#b8efcf] to-[#b4d1ef] px-3 py-2.5 text-xs font-semibold text-[#07100c] transition hover:brightness-110 sm:px-4"><Icon name="compass" size={16} /> <span className="ml-1">Celebration Square</span></a>
+        </nav>
+      </header>
+      <section className="grid min-h-[76vh] items-center gap-10 py-12 lg:grid-cols-[.9fr_1.1fr] lg:gap-16 lg:py-16">
+        <div>
+          <p className="mb-5 text-xs font-semibold tracking-[.22em] text-[#9bdfc2]">ARTIFEX · AUGMENTED ART STUDIO</p>
+          <h1 className="max-w-[700px] text-5xl font-medium leading-[1.02] tracking-[-.055em] sm:text-6xl lg:text-7xl">Bring your art into <span className="text-[#b8efcf]">the world.</span></h1>
+          <p className="mt-6 max-w-xl text-base leading-7 text-[#a7b3b3]">Try camera-based artwork placement, or explore an interactive Celebration Square scene and add your own ground art.</p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <a href="#ar" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-gradient-to-r from-[#b8efcf] to-[#b4d1ef] px-5 text-sm font-semibold text-[#07100c] hover:brightness-110"><Icon name="camera" size={18} /> Open camera studio <Icon name="arrow" size={16} /></a>
+            <a href="#square" className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-white/[.03] px-5 text-sm font-medium text-white hover:bg-white/10"><Icon name="compass" size={18} /> Walk the square</a>
           </div>
-        )}
-        {error && <p role="alert" className="mt-3 text-sm text-amber-200">{error}</p>}
-        <div className="modal-actions"><button className="text-button" onClick={step === 1 ? close : () => setStep(1)}>{step === 1 ? "Cancel" : "Back"}</button><button className="button-primary" disabled={!file || saving} onClick={() => step === 1 ? setStep(2) : publish()}>{saving ? "Saving…" : step === 1 ? "Continue" : "Add to my gallery"} <Icon name="arrow" size={17} /></button></div>
-      </div>
-    </div>
-  );
-}
-
-function Header({ create }: { create: () => void }) {
-  return (
-    <header className="site-header">
-      <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}><Logo /></button>
-      <nav>
-        <a href="#discover">Discover</a>
-        <a href="#map">Live map</a>
-        <a href="#artists">For artists</a>
-        <a href="#about">How it works</a>
-      </nav>
-      <div className="header-actions">
-        <button className="search-action" aria-label="Search Artifex"><Icon name="search" size={18} /></button>
-        <button className="create-action" onClick={create}><Icon name="spark" size={15} /> Create a drop <span>↗</span></button>
-      </div>
-    </header>
-  );
-}
-
-function Hero() {
-  return (
-    <section className="hero">
-      <div className="hero-glow" />
-      <div className="hero-copy">
-        <div className="pill"><span /> AI · COMPUTER VISION · AR</div>
-        <h1>The world is<br />your <em>canvas.</em></h1>
-        <p>Turn original artwork into interactive experiences that live in the real world. Built for independent creators, discovered by everyone.</p>
-        <div className="hero-actions">
-          <a id="try-artifex" className="button-primary !text-sm" href="#ar"><Icon name="camera" size={18} /> Try ARtifex now <Icon name="arrow" size={17} /></a>
-          <a className="button-secondary !text-sm" href="#discover"><Icon name="compass" size={18} /> Explore nearby</a>
+          <div className="mt-10 grid max-w-lg gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-white/10 bg-white/[.025] p-4"><p className="text-sm font-medium">Camera AR</p><p className="mt-1.5 text-xs leading-5 text-[#98a6a0]">Preview sample or uploaded art against your camera. Tracking depends on browser and device support.</p></div>
+            <div className="rounded-2xl border border-white/10 bg-white/[.025] p-4"><p className="text-sm font-medium">Celebration Square</p><p className="mt-1.5 text-xs leading-5 text-[#98a6a0]">Walk a stylized local 3D scene, upload artwork, and place it on a display or the lawn.</p></div>
+          </div>
         </div>
-        <div className="hero-trust"><div className="avatar-stack"><i /><i /><i /></div><p><b>2,400+</b> independent artists<br />already placing new worlds</p></div>
-      </div>
-      <div className="hero-visual">
-        <img src="/artifex-city-ar.png" alt="People experiencing a luminous augmented reality artwork in a city plaza" />
-        <div className="scan-corners"><i /><i /><i /><i /></div>
-        <div className="live-chip"><span /> LIVE AR EXPERIENCE</div>
-        <a href="#ar" className="play-button" aria-label="Open the ARtifex webcam demo"><Icon name="play" size={22} /></a>
-        <div className="art-credit">
-          <div><small>FEATURED DROP · 01</small><strong>Bloom / After Dark</strong><span>by Amara Okafor</span></div>
-          <div className="location-tag"><Icon name="pin" size={15} /> Harbor Plaza · 1.2 km</div>
-        </div>
-      </div>
-      <div className="hero-index"><span>01</span><i /><span>04</span></div>
-    </section>
-  );
-}
-
-function Discover() {
-  const [filter, setFilter] = useState("Near you");
-  const [liked, setLiked] = useState<string[]>([]);
-  const [community, setCommunity] = useState<CommunityDrop[]>([]);
-  useEffect(() => { const update = () => setCommunity(readDrops()); update(); window.addEventListener("artifex-drops-updated", update); return () => window.removeEventListener("artifex-drops-updated", update); }, []);
-  return (
-    <section className="discover section" id="discover">
-      <div className="section-title">
-        <div><span className="kicker">EXPLORE THE LIVING GALLERY</span><h2>Art is happening<br />all around you.</h2></div>
-        <p>Discover creator-owned experiences anchored to walls, plazas, parks, and unexpected corners of your city.</p>
-      </div>
-      <div className="filter-bar" id="map">
-        <div>{["Near you", "New", "Most viewed", "Permanent"].map(item => <button className={filter === item ? "active" : ""} onClick={() => setFilter(item)} key={item}>{item}</button>)}</div>
-        <button className="map-button"><Icon name="pin" size={16} /> View live map</button>
-      </div>
-      <div className="drop-grid">
-        {community.map((drop, index) => <article className="drop-card" key={drop.id}>
-          <div className="drop-image" style={{ backgroundImage: `url(${drop.image})` }}><span className="distance"><i /> YOUR DROP</span><button className={liked.includes(drop.id) ? "liked" : ""} onClick={() => setLiked(current => current.includes(drop.id) ? current.filter(item => item !== drop.id) : [...current, drop.id])} aria-label={`Save ${drop.title}`}><Icon name="heart" size={18} /></button></div>
-          <div className="drop-meta"><div><small>YOUR DROP 0{index + 1}</small><h3>{drop.title}</h3><p>{drop.artist}{drop.prompt ? ` · ${drop.prompt}` : ""}</p></div><div className="place"><Icon name="pin" size={14} /><span>{drop.place}</span></div></div>
-        </article>)}
-        {drops.map((drop, index) => (
-          <article className="drop-card" key={drop.title}>
-            <div className={`drop-image ${drop.image}`} style={drop.position ? { backgroundPosition: drop.position } : undefined}>
-              <span className="distance"><i /> LIVE · {drop.distance}</span>
-              <button className={liked.includes(drop.title) ? "liked" : ""} onClick={() => setLiked(current => current.includes(drop.title) ? current.filter(item => item !== drop.title) : [...current, drop.title])} aria-label={`Save ${drop.title}`}><Icon name="heart" size={18} /></button>
-              <div className="scan-brackets" />
-            </div>
-            <div className="drop-meta"><div><small>DROP 0{index + 1}</small><h3>{drop.title}</h3><p>{drop.artist}</p></div><div className="place"><Icon name="pin" size={14} /><span>{drop.place}</span></div></div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function CreatorSection({ create }: { create: () => void }) {
-  return (
-    <section className="creator-section" id="artists">
-      <div className="creator-art">
-        <div className="source-card"><span>YOUR ORIGINAL</span><div className="source-art" /></div>
-        <div className="transform-line"><Icon name="spark" size={18} /><i /></div>
-        <div className="world-card"><span>YOUR WORLD</span><img src="/artifex-city-ar.png" alt="" /></div>
-      </div>
-      <div className="creator-copy">
-        <span className="kicker">BUILT FOR INDEPENDENT ARTISTS</span>
-        <h2>From your studio<br />to the street.</h2>
-        <p>You make the art. Artifex helps it move beyond the frame—transforming your work into an interactive, location-based experience in minutes.</p>
-        <div className="creator-points">
-          <div><b>01</b><span><strong>Upload your artwork</strong><small>Sketch, illustration, motion, 3D, or photography.</small></span></div>
-          <div><b>02</b><span><strong>Shape it with AI</strong><small>Add motion, depth, sound, and interactive behavior.</small></span></div>
-          <div><b>03</b><span><strong>Place it in the world</strong><small>Anchor it to a real location and publish through AR.</small></span></div>
-        </div>
-        <button className="button-primary" onClick={create}>Create your first drop <Icon name="arrow" size={17} /></button>
-      </div>
-    </section>
-  );
-}
-
-function Values() {
-  return (
-    <section className="values section" id="about">
-      <div><span className="kicker">THE ARTIFEX PROMISE</span><h2>A more open world<br />for art.</h2></div>
-      <div className="value-grid">
-        <article><span>01</span><Icon name="spark" /><h3>Creator owned</h3><p>Your name, your rights, your audience. Every experience keeps the artist at its center.</p></article>
-        <article><span>02</span><Icon name="compass" /><h3>Accessible anywhere</h3><p>No gallery walls or expensive hardware—just a place, a phone, and a new way of seeing.</p></article>
-        <article><span>03</span><Icon name="camera" /><h3>Made for wonder</h3><p>Computer vision and AR turn ordinary spaces into vivid, participatory encounters.</p></article>
-      </div>
-    </section>
-  );
-}
-
-function Footer({ create }: { create: () => void }) {
-  return (
-    <footer>
-      <div className="footer-cta"><Logo /><h2>Leave your mark<br />on the world.</h2><button onClick={create}>Start creating <Icon name="arrow" /></button></div>
-      <div className="footer-bottom"><span>© 2025 Artifex. The world is your canvas.</span><div><a href="#discover">Discover</a><a href="#artists">For artists</a><a href="#about">About</a><a href="#">Instagram</a></div></div>
-    </footer>
+        <a href="#square" className="group relative block min-h-[380px] overflow-hidden rounded-[28px] border border-white/15 bg-[#14211e] shadow-[0_30px_100px_rgba(0,0,0,.38)] sm:min-h-[500px] lg:min-h-[600px]" aria-label="Open the Celebration Square experience">
+          <img src="/artifex-city-ar.png" alt="Concept artwork showing a colorful digital installation in a city plaza" className="absolute inset-0 size-full object-cover transition duration-700 group-hover:scale-[1.025]" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#07100e]/95 via-[#07100e]/10 to-[#07100e]/10" />
+          <span className="absolute left-5 top-5 rounded-full border border-white/25 bg-[#07100e]/75 px-3 py-2 text-[11px] text-white backdrop-blur">CONCEPT PREVIEW</span>
+          <div className="absolute inset-x-5 bottom-5 flex items-end justify-between gap-3 sm:inset-x-7 sm:bottom-7"><div><p className="text-xs tracking-[.16em] text-[#b8efcf]">MISSISSAUGA · ONTARIO</p><h2 className="mt-2 text-2xl font-medium tracking-tight sm:text-3xl">Celebration Square</h2><p className="mt-1 text-sm text-white/70">Explore the interactive scene</p></div><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#b8efcf] text-[#07100c] transition group-hover:translate-x-1"><Icon name="arrow" size={19} /></span></div>
+        </a>
+      </section>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5 text-xs text-[#7f8d87]"><span>Artifex · Interactive prototype</span><span>Uploaded artwork is stored in this browser.</span></footer>
+    </main>
   );
 }
 
@@ -966,11 +795,71 @@ function CameraPage() {
     }
   }
 
+  function switchCamera() {
+    const next = cameraFacing === "environment" ? "user" : "environment";
+    setSurfaceFit(false);
+    setSurfaceRect(null);
+    setTrackingConfidence(null);
+    setTrackingStatus("");
+    stopCamera();
+    void startCamera(next);
+  }
+
+  async function saveCameraMoment() {
+    const source = video.current;
+    const view = source?.parentElement?.getBoundingClientRect();
+    if (!source || source.readyState < 2 || !source.videoWidth || !source.videoHeight || !view?.width || !view.height) {
+      setMessage("Wait for the live camera picture before saving a camera moment.");
+      return;
+    }
+    const viewAspect = view.width / view.height;
+    const sourceAspect = source.videoWidth / source.videoHeight;
+    let sx = 0, sy = 0, sw = source.videoWidth, sh = source.videoHeight;
+    if (sourceAspect > viewAspect) { sw = source.videoHeight * viewAspect; sx = (source.videoWidth - sw) / 2; }
+    else { sh = source.videoWidth / viewAspect; sy = (source.videoHeight - sh) / 2; }
+    const factor = Math.min(1, 1920 / Math.max(sw, sh));
+    const width = Math.max(1, Math.round(sw * factor)), height = Math.max(1, Math.round(sh * factor));
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) { setMessage("Could not prepare the camera capture on this device."); return; }
+    context.drawImage(source, sx, sy, sw, sh, 0, 0, width, height);
+    const overlay = wrapCanvas.current;
+    if ((handMode || aiEnabled) && overlay?.width && overlay.height) {
+      context.save();
+      context.filter = handMode ? `${promptStyle} brightness(1.16) saturate(1.22)` : promptStyle;
+      context.drawImage(overlay, sx, sy, sw, sh, 0, 0, width, height);
+      context.restore();
+    } else if (surfaceFit && surfaceRect && uploadImage.current?.complete) {
+      const left = surfaceRect.left * width, top = surfaceRect.top * height;
+      const boxWidth = surfaceRect.width * width, boxHeight = surfaceRect.height * height;
+      context.save();
+      context.translate(left + boxWidth / 2, top + boxHeight / 2);
+      context.rotate(rotation * Math.PI / 180);
+      context.filter = `${promptStyle} brightness(1.12) saturate(1.15)`;
+      context.globalAlpha = 0.98;
+      context.drawImage(uploadImage.current, -boxWidth / 2, -boxHeight / 2, boxWidth, boxHeight);
+      context.restore();
+    }
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!blob) { setMessage("The browser could not export this camera capture."); return; }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `artifex-camera-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setMessage("Camera moment saved as a PNG.");
+  }
+
   return (
     <div className="min-h-dvh bg-[#0a0c0c]">
       <header className="flex min-h-[96px] items-center justify-between gap-3 border-b border-white/10 bg-[#090b0b] px-4 sm:px-[4vw]">
         <a href="#" aria-label="Artifex home"><Logo /></a>
-        <a href="#" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 px-3 text-sm text-[#e1e8e4] hover:bg-white/10"><Icon name="arrow" size={16} /> Back to gallery</a>
+        <nav className="flex items-center gap-2">
+          <a href="#square" className="inline-flex min-h-11 items-center rounded-xl border border-[#91c8aa]/35 px-3 text-sm text-[#dff5e8] hover:bg-white/10">Celebration Square</a>
+          <a href="#" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 px-3 text-sm text-[#e1e8e4] hover:bg-white/10"><Icon name="arrow" size={16} /> Back home</a>
+        </nav>
       </header>
       <main className="mx-auto max-w-[1540px] px-4 py-7 sm:px-[4vw] sm:py-10">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
@@ -1109,34 +998,13 @@ function CameraPage() {
 }
 
 export default function App() {
-  const [createOpen, setCreateOpen] = useState(false);
-  const [cameraPage, setCameraPage] = useState(() => window.location.hash === "#ar");
+  const [route, setRoute] = useState(() => window.location.hash.slice(1));
   useEffect(() => {
-    const sync = () => setCameraPage(window.location.hash === "#ar");
+    const sync = () => setRoute(window.location.hash.slice(1));
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
-  const visitedCamera = useRef(false);
-  useEffect(() => {
-    if (cameraPage) visitedCamera.current = true;
-    else if (visitedCamera.current && !window.location.hash) document.getElementById("try-artifex")?.focus({ preventScroll: true });
-  }, [cameraPage]);
-
-  if (cameraPage) return <CameraPage />;
-
-  return (
-    <div className="app">
-      <Header create={() => setCreateOpen(true)} />
-      <main>
-        <Hero />
-        <Discover />
-        <CreatorSection create={() => setCreateOpen(true)} />
-        <Values />
-      </main>
-      <Footer create={() => setCreateOpen(true)} />
-      {createOpen && <CreateModal close={() => setCreateOpen(false)} />}
-    </div>
-  );
+  if (route === "ar") return <CameraPage />;
+  if (route === "square") return <CelebrationSquare />;
+  return <HomePage />;
 }
-
-
