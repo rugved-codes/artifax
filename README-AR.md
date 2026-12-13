@@ -4,13 +4,18 @@ This branch adds the first mobile AR experience to the Artifax repository.
 
 ## Run locally
 
+From the repository root:
+
 ```bash
-pnpm install
-pnpm dev
+npm run dev
 ```
 
-Open the local site in a mobile browser to try the camera preview. Camera access
-requires HTTPS outside localhost and must be granted by the visitor.
+This runs the Vite app in `Frontend` at `http://127.0.0.1:5173`. The root
+commands `npm run build`, `npm run start`, and `npm run lint` target that same
+app. On Windows, `run-artifex.bat` opens it at `http://127.0.0.1:5174`.
+
+Open the local site in a mobile browser to try the camera preview. Camera
+access requires HTTPS outside localhost and must be granted by the visitor.
 
 ## Target tracking
 

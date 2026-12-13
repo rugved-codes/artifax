@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "pnpm --dir Frontend --ignore-workspace install --frozen-lockfile --node-linker=hoisted --store-dir node_modules/.pnpm-store && pnpm --dir Frontend --ignore-workspace exec vite --host 127.0.0.1 --port 5173",
-    "build": "pnpm --dir Frontend --ignore-workspace install --frozen-lockfile --node-linker=hoisted --store-dir node_modules/.pnpm-store && pnpm --dir Frontend --ignore-workspace exec vite build",
-    "start": "pnpm --dir Frontend --ignore-workspace exec vite preview --host 127.0.0.1 --port 4173",
-    "lint": "pnpm --dir Frontend --ignore-workspace exec tsc --noEmit"
+    "dev": "npm --prefix Frontend install --legacy-peer-deps && npm --prefix Frontend run dev -- --host 127.0.0.1 --port 5173",
+    "build": "npm --prefix Frontend install --legacy-peer-deps && npm --prefix Frontend run build",
+    "start": "npm --prefix Frontend run preview -- --host 127.0.0.1 --port 4173",
+    "lint": "npm --prefix Frontend run typecheck"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",
