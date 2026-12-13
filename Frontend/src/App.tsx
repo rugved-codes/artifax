@@ -37,8 +37,8 @@ function HomePage() {
       <header className="flex min-h-14 items-center justify-between border-b border-white/10 pb-4">
         <a href="#" className="text-lg font-semibold tracking-[.12em] text-[#c1ebd4]">ARTIFEX</a>
         <nav aria-label="Main navigation" className="flex items-center gap-2 sm:gap-3">
-          <a href="#ar" className="rounded-xl border border-white/15 px-3 py-2.5 text-xs text-white/85 transition hover:bg-white/10 sm:px-4"><Icon name="camera" size={16} /> <span className="ml-1">Camera AR</span></a>
-          <a href="#square" className="rounded-xl bg-gradient-to-r from-[#b8efcf] to-[#b4d1ef] px-3 py-2.5 text-xs font-semibold text-[#07100c] transition hover:brightness-110 sm:px-4"><Icon name="compass" size={16} /> <span className="ml-1">Celebration Square</span></a>
+          <a href="#ar" className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border border-white/15 px-3 py-2.5 text-xs text-white/85 transition hover:bg-white/10 sm:px-4"><Icon name="camera" size={16} />Camera AR</a>
+          <a href="#square" className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#b8efcf] to-[#b4d1ef] px-3 py-2.5 text-xs font-semibold text-[#07100c] transition hover:brightness-110 sm:px-4"><Icon name="compass" size={16} />Celebration Square</a>
         </nav>
       </header>
       <section className="grid min-h-[76vh] items-center gap-10 py-12 lg:grid-cols-[.9fr_1.1fr] lg:gap-16 lg:py-16">
