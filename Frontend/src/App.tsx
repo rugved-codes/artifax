@@ -923,19 +923,29 @@ function CameraPage() {
                 const point = { x: (event.clientX - bounds.left) / bounds.width, y: (event.clientY - bounds.top) / bounds.height };
                 surfaceDragStart.current = point;
                 event.currentTarget.setPointerCapture(event.pointerId);
-                setSurfaceRect({ left: point.x, top: point.y, width: 0, height: 0 });
+                const initialRect = { left: point.x, top: point.y, width: 0, height: 0 };
+                surfaceRectRef.current = initialRect;
+                setSurfaceRect(initialRect);
               }}
               onPointerMove={event => {
                 const start = surfaceDragStart.current;
                 if (!surfaceFit || !start) return;
                 const bounds = event.currentTarget.getBoundingClientRect();
                 const x = (event.clientX - bounds.left) / bounds.width, y = (event.clientY - bounds.top) / bounds.height;
-                setSurfaceRect({ left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) });
+                const nextRect = { left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) };
+                surfaceRectRef.current = nextRect;
+                setSurfaceRect(nextRect);
               }}
-              onPointerUp={() => {
-                const rect = surfaceRectRef.current;
+              onPointerUp={event => {
+                const start = surfaceDragStart.current;
                 surfaceDragStart.current = null;
-                if (surfaceFit && rect && rect.width > 0.03 && rect.height > 0.03) surfaceSelectionVersion.current++;
+                if (!surfaceFit || !start) return;
+                const bounds = event.currentTarget.getBoundingClientRect();
+                const x = (event.clientX - bounds.left) / bounds.width, y = (event.clientY - bounds.top) / bounds.height;
+                const rect = { left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) };
+                surfaceRectRef.current = rect;
+                setSurfaceRect(rect);
+                if (rect.width > 0.03 && rect.height > 0.03) surfaceSelectionVersion.current++;
               }}
               onClick={event => {
                 if (surfaceFit) return;
@@ -954,9 +964,9 @@ function CameraPage() {
             />
             <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.36),transparent_23%,transparent_73%,rgba(0,0,0,.42))]" />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] text-[#ebfaf2]"><div className="scan-corners"><i /><i /><i /><i /></div></div>
-            {uploaded && handMode && camera === "live" && handPoints && <canvas ref={wrapCanvas} aria-label="Artwork wrapped to the tracked hand" className="pointer-events-none absolute inset-0 z-[5] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.96 }} />}
+            {uploaded && handMode && camera === "live" && handPoints && <canvas ref={wrapCanvas} aria-label="Artwork wrapped to the tracked hand" className="pointer-events-none absolute inset-0 z-[5] size-full object-cover" style={{ filter: `${promptStyle} brightness(1.16) saturate(1.22)`, mixBlendMode: "normal", opacity: 0.99 }} />}
             {uploaded && !handMode && aiEnabled && !surfaceFit && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.94 }} />}
-            {uploaded && !handMode && surfaceFit && camera === "live" && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02 && <div aria-label="Artwork fitted to selected flat surface" className="pointer-events-none absolute z-[5] overflow-hidden rounded-md border border-[#b8efcf]/80 shadow-[0_0_18px_rgba(184,239,207,.28)]" style={{ left: `${surfaceRect.left * 100}%`, top: `${surfaceRect.top * 100}%`, width: `${surfaceRect.width * 100}%`, height: `${surfaceRect.height * 100}%`, transform: `rotate(${rotation}deg)` }}><img src={uploaded} alt="" className="size-full object-fill" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.9 }} /><div className="pointer-events-none absolute inset-0 bg-[linear-gradient(100deg,rgba(0,0,0,.24),transparent_22%,rgba(255,255,255,.08)_52%,rgba(0,0,0,.3))]" /></div>}
+            {uploaded && !handMode && surfaceFit && camera === "live" && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02 && <div aria-label="Artwork fitted to selected flat surface" className="pointer-events-none absolute z-[5] overflow-hidden rounded-md border border-[#b8efcf]/80 shadow-[0_0_18px_rgba(184,239,207,.28)]" style={{ left: `${surfaceRect.left * 100}%`, top: `${surfaceRect.top * 100}%`, width: `${surfaceRect.width * 100}%`, height: `${surfaceRect.height * 100}%`, transform: `rotate(${rotation}deg)` }}><img src={uploaded} alt="" className="size-full object-fill" style={{ filter: `${promptStyle} brightness(1.12) saturate(1.15)`, mixBlendMode: "normal", opacity: 0.98 }} /><div className="pointer-events-none absolute inset-0 bg-[linear-gradient(100deg,rgba(0,0,0,.12),transparent_22%,rgba(255,255,255,.12)_52%,rgba(0,0,0,.12))]" /></div>}
             {handMode && uploaded && camera === "live" && !handPoints && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Show your open hand in the center of the camera</p>}
             {surfaceFit && uploaded && camera === "live" && (!surfaceRect || surfaceRect.width < 0.02 || surfaceRect.height < 0.02) && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Drag over the keyboard or another flat surface</p>}
             {!handMode && !(uploaded && camera === "live" && ((aiEnabled && objectClass && !surfaceFit) || (surfaceFit && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02))) && !(surfaceFit && uploaded && camera === "live") && <div aria-hidden="true" className="pointer-events-none absolute z-[3] aspect-square w-[min(43%,290px)] drop-shadow-[0_16px_26px_rgba(0,0,0,.5)]" style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: `translate(-50%, -50%) rotate(${rotation}deg) scale(${scale / 100})` }}>
