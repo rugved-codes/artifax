@@ -325,6 +325,7 @@ function LiveCamera({ artworks, cameraId, placing, pendingImage, selectedArtwork
         <video
           ref={videoRef}
           className={`absolute inset-0 size-full object-cover ${status === "still" || placing ? "invisible" : ""}`}
+          crossOrigin="anonymous"
           poster={camera.still}
           autoPlay
           muted
