@@ -20,6 +20,17 @@ function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 
+function Logo() {
+  return (
+    <span className="inline-flex items-center gap-2 text-sm font-semibold tracking-[0.12em] text-[#c1ebd4]">
+      <span className="grid size-8 place-items-center rounded-full border border-[#b8efcf]/50">
+        <span className="size-2.5 rounded-full bg-[#b8efcf]" />
+      </span>
+      ARTIFEX
+    </span>
+  );
+}
+
 function HomePage() {
   return (
     <main className="mx-auto min-h-screen max-w-[1440px] px-5 pb-16 pt-6 text-[#f3f6f4] sm:px-10 lg:px-16">
@@ -34,14 +45,14 @@ function HomePage() {
         <div>
           <p className="mb-5 text-xs font-semibold tracking-[.22em] text-[#9bdfc2]">ARTIFEX · AUGMENTED ART STUDIO</p>
           <h1 className="max-w-[700px] text-5xl font-medium leading-[1.02] tracking-[-.055em] sm:text-6xl lg:text-7xl">Bring your art into <span className="text-[#b8efcf]">the world.</span></h1>
-          <p className="mt-6 max-w-xl text-base leading-7 text-[#a7b3b3]">Try camera-based artwork placement, or explore an interactive Celebration Square scene and add your own ground art.</p>
+          <p className="mt-6 max-w-xl text-base leading-7 text-[#a7b3b3]">Try camera-based artwork placement, watch the City’s live views of Celebration Square, or explore a separate 3D concept.</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <a href="#ar" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-gradient-to-r from-[#b8efcf] to-[#b4d1ef] px-5 text-sm font-semibold text-[#07100c] hover:brightness-110"><Icon name="camera" size={18} /> Open camera studio <Icon name="arrow" size={16} /></a>
             <a href="#square" className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 bg-white/[.03] px-5 text-sm font-medium text-white hover:bg-white/10"><Icon name="compass" size={18} /> Walk the square</a>
           </div>
           <div className="mt-10 grid max-w-lg gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-white/10 bg-white/[.025] p-4"><p className="text-sm font-medium">Camera AR</p><p className="mt-1.5 text-xs leading-5 text-[#98a6a0]">Preview sample or uploaded art against your camera. Tracking depends on browser and device support.</p></div>
-            <div className="rounded-2xl border border-white/10 bg-white/[.025] p-4"><p className="text-sm font-medium">Celebration Square</p><p className="mt-1.5 text-xs leading-5 text-[#98a6a0]">Walk a stylized local 3D scene, upload artwork, and place it on a display or the lawn.</p></div>
+            <div className="rounded-2xl border border-white/10 bg-white/[.025] p-4"><p className="text-sm font-medium">Celebration Square</p><p className="mt-1.5 text-xs leading-5 text-[#98a6a0]">Watch official live cameras and explore an optional local 3D concept.</p></div>
           </div>
         </div>
         <a href="#square" className="group relative block min-h-[380px] overflow-hidden rounded-[28px] border border-white/15 bg-[#14211e] shadow-[0_30px_100px_rgba(0,0,0,.38)] sm:min-h-[500px] lg:min-h-[600px]" aria-label="Open the Celebration Square experience">
@@ -243,6 +254,7 @@ function CameraPage() {
   const uploadInput = useRef<HTMLInputElement>(null);
   const wrapCanvas = useRef<HTMLCanvasElement>(null);
   const uploadImage = useRef<HTMLImageElement | null>(null);
+  const missingObjectMaskFrames = useRef(0);
   const inferBusy = useRef(false);
   const request = useRef(0);
   const [camera, setCamera] = useState<"off" | "starting" | "live">("off");
@@ -269,6 +281,10 @@ function CameraPage() {
   const [aiStatus, setAiStatus] = useState("AI object wrap is off");
   const [classes, setClasses] = useState<string[]>([]);
   const [objectClass, setObjectClass] = useState("");
+  const preferredObjectClass = useRef("");
+  const [targetPoint, setTargetPoint] = useState<{ x: number; y: number } | null>(null);
+  const targetPointRef = useRef(targetPoint);
+  targetPointRef.current = targetPoint;
   const [mask, setMask] = useState<{ width: number; height: number; legend: Record<string, number[]>; data: Uint8ClampedArray } | null>(null);
   const [direction, setDirection] = useState("");
   const [worldAR, setWorldAR] = useState(false);
@@ -528,17 +544,41 @@ function CameraPage() {
                 const scenery = new Set(["background", "wall", "floor", "ceiling", "sky", "road", "sidewalk", "earth", "field", "grass", "mountain", "sea", "river", "water", "cloud", "building"]);
                 const names = Object.keys(result.legend).filter(name => !scenery.has(name.toLowerCase()));
                 const areas = new Map(names.map(name => [name, 0]));
+                const centerAreas = new Map(names.map(name => [name, 0]));
                 const colorNames = new Map(names.map(name => [result.legend[name].join(","), name]));
                 for (let i = 0; i < result.width * result.height; i++) {
                   const offset = i * 4;
                   const name = colorNames.get(`${result.segmentationMap[offset]},${result.segmentationMap[offset + 1]},${result.segmentationMap[offset + 2]}`);
-                  if (name) areas.set(name, (areas.get(name) || 0) + 1);
+                  if (name) {
+                    areas.set(name, (areas.get(name) || 0) + 1);
+                    const x = i % result.width, y = Math.floor(i / result.width);
+                    if (x >= result.width * 0.3 && x <= result.width * 0.7 && y >= result.height * 0.25 && y <= result.height * 0.75) {
+                      centerAreas.set(name, (centerAreas.get(name) || 0) + 1);
+                    }
+                  }
                 }
-                names.sort((a, b) => (areas.get(b) || 0) - (areas.get(a) || 0));
+                names.sort((a, b) =>
+                  ((centerAreas.get(b) || 0) * 4 + (areas.get(b) || 0)) -
+                  ((centerAreas.get(a) || 0) * 4 + (areas.get(a) || 0)),
+                );
+                const target = targetPointRef.current;
+                if (target) {
+                  const targetOffset = (Math.min(result.height - 1, Math.floor(target.y * result.height)) * result.width +
+                    Math.min(result.width - 1, Math.floor(target.x * result.width))) * 4;
+                  const targetedClass = Object.entries(result.legend).find(([, color]) =>
+                    result.segmentationMap[targetOffset] === color[0] &&
+                    result.segmentationMap[targetOffset + 1] === color[1] &&
+                    result.segmentationMap[targetOffset + 2] === color[2],
+                  )?.[0];
+                  if (!preferredObjectClass.current && targetedClass && names.includes(targetedClass)) preferredObjectClass.current = targetedClass;
+                }
                 setMask({ width: result.width, height: result.height, legend: result.legend, data: result.segmentationMap });
-                setClasses(names);
-                setObjectClass(current => names.includes(current) ? current : names[0] || "");
-                setAiStatus(names.length ? `AI found ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}` : "No clear object yet — try another image or move the camera slowly");
+                const preferred = preferredObjectClass.current;
+                setClasses(preferred && !names.includes(preferred) ? [preferred, ...names] : names);
+                setObjectClass(() => preferred || names[0] || "");
+                setAiStatus(preferred
+                  ? names.includes(preferred) ? `Tracking ${preferred} — move slowly to keep it in view.` : `Searching for ${preferred} — aim at it and hold steady.`
+                  : names.length ? `AI found ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}` : "No clear object yet — try another image or move the camera slowly");
               }
             } catch { if (alive) setAiStatus("AI scan hit a snag. Try moving the camera or reload the model."); }
             finally { inferBusy.current = false; }
@@ -556,22 +596,33 @@ function CameraPage() {
   useEffect(() => {
     const canvas = wrapCanvas.current;
     if (handMode || !canvas || !mask || !objectClass || !uploadImage.current?.complete) return;
-    const color = mask.legend[objectClass]; if (!color) return;
     canvas.width = mask.width; canvas.height = mask.height;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
+    const color = mask.legend[objectClass];
+    if (!color) {
+      missingObjectMaskFrames.current++;
+      if (missingObjectMaskFrames.current > 3) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    missingObjectMaskFrames.current = 0;
     const pixels = new ImageData(mask.width, mask.height);
     const pixelCount = mask.width * mask.height;
     const labels = new Int32Array(pixelCount);
     const queue = new Int32Array(pixelCount);
-    let nextLabel = 0, bestLabel = 0, bestScore = 0;
+    const targetIndex = targetPoint
+      ? Math.min(mask.height - 1, Math.floor(targetPoint.y * mask.height)) * mask.width +
+        Math.min(mask.width - 1, Math.floor(targetPoint.x * mask.width))
+      : -1;
+    let nextLabel = 0, bestLabel = 0, bestScore = -Infinity;
     for (let i = 0; i < pixelCount; i++) {
       const source = i * 4;
       if (labels[i] || mask.data[source] !== color[0] || mask.data[source + 1] !== color[1] || mask.data[source + 2] !== color[2]) continue;
       const label = ++nextLabel;
-      let head = 0, tail = 0, sumX = 0, sumY = 0;
+      let head = 0, tail = 0, sumX = 0, sumY = 0, containsTarget = false;
       labels[i] = label; queue[tail++] = i;
       while (head < tail) {
         const at = queue[head++], x = at % mask.width, y = Math.floor(at / mask.width);
+        if (at === targetIndex) containsTarget = true;
         sumX += x; sumY += y;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           if (!dx && !dy) continue;
@@ -582,9 +633,11 @@ function CameraPage() {
           labels[ni] = label; queue[tail++] = ni;
         }
       }
-      const cx = sumX / tail / mask.width - 0.5, cy = sumY / tail / mask.height - 0.5;
-      const centerDistance = Math.min(1, Math.hypot(cx, cy) / Math.SQRT1_2);
-      const score = tail * (1.35 - centerDistance);
+      const cx = sumX / tail / mask.width, cy = sumY / tail / mask.height;
+      const centerDistance = Math.min(1, Math.hypot(cx - 0.5, cy - 0.5) / Math.SQRT1_2);
+      const score = targetPoint
+        ? containsTarget ? 1_000_000 + tail : -Math.hypot(cx - targetPoint.x, cy - targetPoint.y)
+        : tail * (1.35 - centerDistance);
       if (score > bestScore) { bestScore = score; bestLabel = label; }
     }
     let minX = mask.width, minY = mask.height, maxX = -1, maxY = -1;
@@ -617,7 +670,7 @@ function CameraPage() {
     curvature.addColorStop(0, "rgba(0,0,0,.52)"); curvature.addColorStop(0.16, "rgba(0,0,0,.15)"); curvature.addColorStop(0.5, "rgba(255,255,255,.08)"); curvature.addColorStop(0.84, "rgba(0,0,0,.15)"); curvature.addColorStop(1, "rgba(0,0,0,.52)");
     ctx.fillStyle = curvature; ctx.fillRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
     ctx.globalCompositeOperation = "source-over";
-  }, [mask, objectClass, uploaded, camera, handMode]);
+  }, [mask, objectClass, uploaded, camera, handMode, targetPoint]);
 
   function chooseArtwork(file?: File) {
     if (!file || !file.type.startsWith("image/")) return;
@@ -642,62 +695,7 @@ function CameraPage() {
     ? `Artwork ready. Enable the camera to detect a live object and track its silhouette.`
     : aiStatus;
 
-  function switchCamera() {
-    const next = cameraFacing === "environment" ? "user" : "environment";
-    setSurfaceFit(false);
-    setSurfaceRect(null);
-    setTrackingConfidence(null);
-    setTrackingStatus("");
-    stopCamera();
-    void startCamera(next);
-  }
 
-  async function saveCameraMoment() {
-    const source = video.current;
-    const view = source?.parentElement?.getBoundingClientRect();
-    if (!source || source.readyState < 2 || !source.videoWidth || !source.videoHeight || !view?.width || !view.height) {
-      setMessage("Wait for the live camera picture before saving a camera moment.");
-      return;
-    }
-    const viewAspect = view.width / view.height;
-    const sourceAspect = source.videoWidth / source.videoHeight;
-    let sx = 0, sy = 0, sw = source.videoWidth, sh = source.videoHeight;
-    if (sourceAspect > viewAspect) { sw = source.videoHeight * viewAspect; sx = (source.videoWidth - sw) / 2; }
-    else { sh = source.videoWidth / viewAspect; sy = (source.videoHeight - sh) / 2; }
-    const factor = Math.min(1, 1920 / Math.max(sw, sh));
-    const width = Math.max(1, Math.round(sw * factor)), height = Math.max(1, Math.round(sh * factor));
-    const canvas = document.createElement("canvas");
-    canvas.width = width; canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) { setMessage("Could not prepare the camera capture on this device."); return; }
-    context.drawImage(source, sx, sy, sw, sh, 0, 0, width, height);
-    const overlay = wrapCanvas.current;
-    if ((handMode || aiEnabled) && overlay?.width && overlay.height) {
-      context.save();
-      context.filter = handMode ? `${promptStyle} brightness(1.16) saturate(1.22)` : promptStyle;
-      context.drawImage(overlay, sx, sy, sw, sh, 0, 0, width, height);
-      context.restore();
-    } else if (surfaceFit && surfaceRect && uploadImage.current?.complete) {
-      const left = surfaceRect.left * width, top = surfaceRect.top * height;
-      const boxWidth = surfaceRect.width * width, boxHeight = surfaceRect.height * height;
-      context.save();
-      context.translate(left + boxWidth / 2, top + boxHeight / 2);
-      context.rotate(rotation * Math.PI / 180);
-      context.filter = `${promptStyle} brightness(1.12) saturate(1.15)`;
-      context.globalAlpha = 0.98;
-      context.drawImage(uploadImage.current, -boxWidth / 2, -boxHeight / 2, boxWidth, boxHeight);
-      context.restore();
-    }
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
-    if (!blob) { setMessage("The browser could not export this camera capture."); return; }
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `artifex-camera-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setMessage("Camera moment saved as a PNG.");
-  }
 
   async function startWorldAR() {
     const xr = (navigator as Navigator & { xr?: { requestSession?: (mode: string, options: object) => Promise<any> } }).xr;
@@ -819,10 +817,41 @@ function CameraPage() {
     }
   }
 
+  function targetObject(event: React.MouseEvent<HTMLButtonElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const viewAspect = bounds.width / bounds.height;
+    const source = video.current;
+    const sourceAspect = source?.videoWidth && source.videoHeight ? source.videoWidth / source.videoHeight : viewAspect;
+    let x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+    let y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height));
+    if (sourceAspect > viewAspect) {
+      const visibleWidth = viewAspect / sourceAspect;
+      x = (x - (1 - visibleWidth) / 2) / visibleWidth;
+    } else {
+      const visibleHeight = sourceAspect / viewAspect;
+      y = (y - (1 - visibleHeight) / 2) / visibleHeight;
+    }
+    const point = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+    setTargetPoint(point);
+    preferredObjectClass.current = "";
+    if (mask) {
+      const index = (Math.min(mask.height - 1, Math.floor(point.y * mask.height)) * mask.width +
+        Math.min(mask.width - 1, Math.floor(point.x * mask.width))) * 4;
+      const selectedClass = Object.entries(mask.legend).find(([, color]) =>
+        mask.data[index] === color[0] && mask.data[index + 1] === color[1] && mask.data[index + 2] === color[2],
+      )?.[0];
+      if (selectedClass && classes.includes(selectedClass)) {
+        preferredObjectClass.current = selectedClass;
+        setObjectClass(selectedClass);
+      }
+    }
+  }
+
   function switchCamera() {
     const next = cameraFacing === "environment" ? "user" : "environment";
     setSurfaceFit(false);
     setSurfaceRect(null);
+    setTargetPoint(null);
     setTrackingConfidence(null);
     setTrackingStatus("");
     stopCamera();
@@ -917,7 +946,7 @@ function CameraPage() {
             </svg>
             <video ref={video} muted playsInline className={`pointer-events-none absolute inset-0 size-full object-cover ${camera === "live" ? "" : "opacity-0"}`} />
             <button
-              aria-label={surfaceFit ? "Drag across the flat surface to fit artwork" : "Position artwork in the viewfinder. Use arrow keys to move it or Enter to center it."}
+              aria-label={surfaceFit ? "Drag across the flat surface to fit artwork" : aiEnabled ? "Tap an object in the camera view to wrap artwork to it" : "Position artwork in the viewfinder. Use arrow keys to move it or Enter to center it."}
               className={`absolute inset-0 z-10 cursor-crosshair rounded-[22px] focus-visible:!outline-offset-[-5px] ${surfaceFit ? "touch-none" : ""}`}
               onPointerDown={event => {
                 if (!surfaceFit) return;
@@ -951,6 +980,11 @@ function CameraPage() {
               }}
               onClick={event => {
                 if (surfaceFit) return;
+                if (aiEnabled) {
+                  if (!event.detail) { setTargetPoint({ x: 0.5, y: 0.5 }); return; }
+                  targetObject(event);
+                  return;
+                }
                 if (!event.detail) { setSpot({ x: 50, y: 49 }); return; }
                 const bounds = event.currentTarget.getBoundingClientRect();
                 setSpot({ x: Math.min(86, Math.max(14, (event.clientX - bounds.left) / bounds.width * 100)), y: Math.min(76, Math.max(24, (event.clientY - bounds.top) / bounds.height * 100)) });
@@ -967,7 +1001,7 @@ function CameraPage() {
             <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.36),transparent_23%,transparent_73%,rgba(0,0,0,.42))]" />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] text-[#ebfaf2]"><div className="scan-corners"><i /><i /><i /><i /></div></div>
             {uploaded && handMode && camera === "live" && handPoints && <canvas ref={wrapCanvas} aria-label="Artwork wrapped to the tracked hand" className="pointer-events-none absolute inset-0 z-[5] size-full object-cover" style={{ filter: `${promptStyle} brightness(1.16) saturate(1.22)`, mixBlendMode: "normal", opacity: 0.99 }} />}
-            {uploaded && !handMode && aiEnabled && !surfaceFit && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "soft-light", opacity: 0.94 }} />}
+            {uploaded && !handMode && aiEnabled && !surfaceFit && camera === "live" && objectClass && <canvas ref={wrapCanvas} aria-label={`Artwork wrapped to the live ${objectClass} silhouette`} className="pointer-events-none absolute inset-0 z-[4] size-full object-cover" style={{ filter: promptStyle, mixBlendMode: "normal", opacity: 0.9 }} />}
             {uploaded && !handMode && surfaceFit && camera === "live" && surfaceRect && surfaceRect.width > 0.02 && surfaceRect.height > 0.02 && <div aria-label="Artwork fitted to selected flat surface" className="pointer-events-none absolute z-[5] overflow-hidden rounded-md border border-[#b8efcf]/80 shadow-[0_0_18px_rgba(184,239,207,.28)]" style={{ left: `${surfaceRect.left * 100}%`, top: `${surfaceRect.top * 100}%`, width: `${surfaceRect.width * 100}%`, height: `${surfaceRect.height * 100}%`, transform: `rotate(${rotation}deg)` }}><img src={uploaded} alt="" className="size-full object-fill" style={{ filter: `${promptStyle} brightness(1.12) saturate(1.15)`, mixBlendMode: "normal", opacity: 0.98 }} /><div className="pointer-events-none absolute inset-0 bg-[linear-gradient(100deg,rgba(0,0,0,.12),transparent_22%,rgba(255,255,255,.12)_52%,rgba(0,0,0,.12))]" /></div>}
             {handMode && uploaded && camera === "live" && !handPoints && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Show your open hand in the center of the camera</p>}
             {surfaceFit && uploaded && camera === "live" && (!surfaceRect || surfaceRect.width < 0.02 || surfaceRect.height < 0.02) && <p className="pointer-events-none absolute top-1/2 left-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-[#0a1010]/90 px-4 py-3 text-center text-sm text-white">Drag over the keyboard or another flat surface</p>}
@@ -982,20 +1016,20 @@ function CameraPage() {
               <div className="h-1.5 overflow-hidden rounded-full bg-white/15"><div className={`h-full rounded-full transition-[width] duration-150 ${trackingConfidence !== null && trackingConfidence >= 72 ? "bg-emerald-300" : "bg-amber-300"}`} style={{ width: `${trackingConfidence ?? 0}%` }} /></div>
               <p className="mt-2 leading-relaxed text-[#b8c5be]">{trackingStatus || "Select a textured patch, then hold steady to lock."}</p>
             </div>}
-            <p className="pointer-events-none absolute right-4 bottom-5 left-4 z-10 mx-auto w-fit rounded-lg bg-[#0a1010]/90 px-3 py-2 text-center text-sm text-[#e1efe8]">{camera === "live" ? surfaceFit ? "Drag around a detailed surface; keep it in frame to maintain lock." : handMode ? "Show one open hand to place your uploaded artwork." : "Aim the camera at a surface or turn on a live wrap mode." : "Click or tap the scene to move the artwork"}</p>
+            <p className="pointer-events-none absolute right-4 bottom-5 left-4 z-10 mx-auto w-fit rounded-lg bg-[#0a1010]/90 px-3 py-2 text-center text-sm text-[#e1efe8]">{camera === "live" ? surfaceFit ? "Drag around a detailed surface; keep it in frame to maintain lock." : handMode ? "Show one open hand to place your uploaded artwork." : aiEnabled ? "Tap an object to wrap your art to its silhouette; tap again to retarget." : "Aim the camera at a surface or turn on a live wrap mode." : "Click or tap the scene to move the artwork"}</p>
           </section>
           <aside className="rounded-[22px] border border-white/10 bg-[#111615] p-4 sm:p-5" aria-label="Artwork controls">
             <input ref={uploadInput} hidden type="file" accept="image/*" onChange={event => chooseArtwork(event.currentTarget.files?.[0])} />
             <button className="mb-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#91c8aa]/50 bg-[#17201b] px-3 text-sm text-[#dff5e8]" onClick={() => uploadInput.current?.click()}><Icon name="upload" size={17} /> {artworkName || "Upload your artwork"}</button>
             {!uploaded && <button className="mb-3 min-h-10 w-full rounded-xl border border-white/10 bg-white/5 px-3 text-xs text-[#b8efcf]" onClick={useSampleArtwork}>Try sample artwork</button>}
-            {uploaded && <button className="mb-3 min-h-10 text-xs text-[#b8efcf] underline" onClick={() => { setUploaded(""); setArtworkName(""); setAiEnabled(false); setHandMode(false); setHandPoints(null); }}>Clear uploaded art</button>}
-            {uploaded && <button aria-pressed={handMode} onClick={() => { const next = !handMode; setHandMode(next); setHandPoints(null); setAiEnabled(false); setMask(null); setSurfaceFit(false); setSurfaceRect(null); setHandStatus(next ? "Starting hand tracking…" : ""); if (next && (camera !== "live" || cameraFacing !== "user")) { stopCamera(); void startCamera("user"); } }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${handMode ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{handMode ? "Hand wrap: on · front camera" : "Wrap artwork on my hand"}</button>}
-            <button aria-pressed={aiEnabled} onClick={() => { const next = !aiEnabled; setAiEnabled(next); if (next) { setHandMode(false); setHandPoints(null); setSurfaceFit(false); } setMask(null); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${aiEnabled ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}><Icon name="spark" size={16} /> {aiEnabled ? "AI object wrap: on" : "Scan live object with AI"}</button>
+            {uploaded && <button className="mb-3 min-h-10 text-xs text-[#b8efcf] underline" onClick={() => { setUploaded(""); setArtworkName(""); setAiEnabled(false); setHandMode(false); setHandPoints(null); setTargetPoint(null); }}>Clear uploaded art</button>}
+            {uploaded && <button aria-pressed={handMode} onClick={() => { const next = !handMode; setHandMode(next); setHandPoints(null); setTargetPoint(null); setAiEnabled(false); setMask(null); setSurfaceFit(false); setSurfaceRect(null); setHandStatus(next ? "Starting hand tracking…" : ""); if (next && (camera !== "live" || cameraFacing !== "user")) { stopCamera(); void startCamera("user"); } }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${handMode ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{handMode ? "Hand wrap: on · front camera" : "Wrap artwork on my hand"}</button>}
+            <button aria-pressed={aiEnabled} onClick={() => { const next = !aiEnabled; setAiEnabled(next); setTargetPoint(null); if (next) { preferredObjectClass.current = ""; setHandMode(false); setHandPoints(null); setSurfaceFit(false); setSurfaceRect(null); surfaceSelectionVersion.current++; setTrackingConfidence(null); setTrackingStatus(""); setClasses([]); setObjectClass(""); } setMask(null); if (next && camera === "off") void startCamera(); }} className={`mb-3 min-h-12 w-full rounded-xl border px-3 text-sm ${aiEnabled ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}><Icon name="spark" size={16} /> {aiEnabled ? "AI object wrap: on" : "Scan live object with AI"}</button>
             {handMode && <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{handStatus || "Show one open hand in the center of the camera."}</p>}
-            {uploaded && !handMode && <button aria-pressed={surfaceFit} disabled={camera !== "live"} onClick={() => { setSurfaceFit(value => !value); setSurfaceRect(null); surfaceSelectionVersion.current++; setTrackingConfidence(null); setTrackingStatus(""); }} className={`mb-3 min-h-11 w-full rounded-xl border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45 ${surfaceFit ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{surfaceFit ? "Cancel surface lock" : "Lock onto keyboard / flat surface"}</button>}
+            {uploaded && !handMode && <button aria-pressed={surfaceFit} disabled={camera !== "live"} onClick={() => { const next = !surfaceFit; setSurfaceFit(next); if (next) { setTargetPoint(null); setAiEnabled(false); setMask(null); setClasses([]); setObjectClass(""); } setSurfaceRect(null); surfaceSelectionVersion.current++; setTrackingConfidence(null); setTrackingStatus(""); }} className={`mb-3 min-h-11 w-full rounded-xl border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45 ${surfaceFit ? "border-[#91c8aa] bg-[#1d302a] text-[#dff5e8]" : "border-white/10 bg-white/5 text-[#d1dbd5]"}`}>{surfaceFit ? "Cancel surface lock" : "Lock onto keyboard / flat surface"}</button>}
             {!handMode && <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{aiMessage}</p>}
-            {aiEnabled && classes.length > 0 && <label className="mb-1 block text-xs text-[#b8c5cf]">Detected object<select value={objectClass} onChange={event => setObjectClass(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-[#101615] px-2 text-sm text-white">{classes.map(name => <option key={name}>{name}</option>)}</select></label>}
-            {aiEnabled && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">Keep one well-lit object centered. The on-device model tracks its silhouette and updates the artwork mask as it moves. For stronger tracking, use a supported phone with the rear camera.</p>}
+            {aiEnabled && classes.length > 0 && <label className="mb-1 block text-xs text-[#b8c5cf]">Detected object<select value={objectClass} onChange={event => { preferredObjectClass.current = event.currentTarget.value; setObjectClass(event.currentTarget.value); }} className="mt-1 min-h-10 w-full rounded-lg border border-white/10 bg-[#101615] px-2 text-sm text-white">{classes.map(name => <option key={name}>{name}</option>)}</select></label>}
+            {aiEnabled && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">Tap an object in the camera preview to target that instance. The on-device model tracks its silhouette; choose another detected class if needed.</p>}
             {uploaded && !handMode && surfaceFit && trackingStatus && <p role="status" className="mb-3 rounded-lg bg-black/20 p-2 text-xs text-[#b8c5be]">{trackingStatus}</p>}
             {uploaded && !handMode && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">For a keyboard or other flat object, choose “Lock onto keyboard / flat surface,” then drag around it once. The tracker follows its visual pattern while it stays in view.</p>}
             {handMode && <p className="mb-4 text-xs leading-relaxed text-[#84928a]">Hold one open hand in the center of the live camera. The hand tracker follows your palm and fingers and masks the artwork to your moving hand.</p>}

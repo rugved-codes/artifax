@@ -21,16 +21,22 @@ type StreetViewPanoramaElement = HTMLElement & {
   setPosition: (position: { lat: number; lng: number }) => void;
   setPov: (pov: { heading: number; pitch: number }) => void;
 };
-type MapsLibrary = {
+type StreetViewLibrary = {
   StreetViewPanorama: new (container: HTMLElement, options?: Record<string, unknown>) => StreetViewPanoramaElement;
+};
+type StreetViewServiceLibrary = {
   StreetViewService: new () => {
-    getPanorama: (request: Record<string, unknown>, callback: (data: { location?: { latLng?: { lat: () => number; lng: () => number } } } | null, status: string) => void) => void;
+    getPanorama: (request: Record<string, unknown>) => Promise<{
+      data: { location?: { latLng?: { lat: () => number; lng: () => number } } };
+    }>;
   };
 };
 
 declare global {
   interface Window {
     google?: { maps?: { importLibrary?: (name: string) => Promise<unknown> } };
+    __artifexGoogleMapsReady?: () => void;
+    gm_authFailure?: () => void;
   }
 }
 
@@ -43,24 +49,20 @@ function loadMaps3d(apiKey: string): Promise<Maps3dLibrary> {
   if (mapsLibraryPromise) return mapsLibraryPromise;
 
   mapsLibraryPromise = new Promise<void>((resolve, reject) => {
-    const previous = document.querySelector<HTMLScriptElement>("script[data-artifex-maps3d]");
-    if (previous) {
-      previous.addEventListener("load", () => resolve(), { once: true });
-      previous.addEventListener("error", () => reject(new Error("Google Maps could not load.")), { once: true });
-      return;
-    }
     const script = document.createElement("script");
     script.dataset.artifexMaps3d = "true";
     script.async = true;
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=beta&loading=async&libraries=maps3d`;
-    script.onload = () => resolve();
+    window.__artifexGoogleMapsReady = resolve;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=beta&loading=async&libraries=maps3d&callback=__artifexGoogleMapsReady`;
     script.onerror = () => reject(new Error("Google Maps could not load. Check the key and network."));
     document.head.append(script);
   }).then(async () => {
+    delete window.__artifexGoogleMapsReady;
     const importLibrary = window.google?.maps?.importLibrary;
     if (!importLibrary) throw new Error("Google Maps loaded without its 3D map library.");
     return (await importLibrary("maps3d")) as Maps3dLibrary;
   }).catch(error => {
+    delete window.__artifexGoogleMapsReady;
     mapsLibraryPromise = null;
     throw error;
   });
@@ -73,8 +75,8 @@ function artworkPosition(artwork: MapArtwork) {
   return { lat, lng, altitude: 12 };
 }
 
-export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlace }: {
-  apiKey: string; artworks: MapArtwork[]; placing: boolean; onPlace: (lat: number, lng: number) => void;
+export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlace, startInImmersive = false }: {
+  apiKey: string; artworks: MapArtwork[]; placing: boolean; onPlace: (lat: number, lng: number) => void; startInImmersive?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const panoramaHostRef = useRef<HTMLDivElement>(null);
@@ -88,9 +90,12 @@ export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlac
   const effectiveApiKey = apiKey || sessionApiKey;
   const [status, setStatus] = useState<"key" | "loading" | "ready" | "error">(effectiveApiKey ? "loading" : "key");
   const [errorMessage, setErrorMessage] = useState("");
-  const [immersive, setImmersive] = useState(false);
+  const [immersive, setImmersive] = useState(startInImmersive);
   const [panoramaStatus, setPanoramaStatus] = useState<"idle" | "loading" | "ready" | "missing" | "error">("idle");
+  const [panoramaError, setPanoramaError] = useState("");
   callbacksRef.current = { placing, onPlace };
+
+  useEffect(() => setImmersive(startInImmersive), [startInImmersive]);
 
   useEffect(() => {
     if (!effectiveApiKey) { setStatus("key"); return; }
@@ -101,6 +106,17 @@ export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlac
     if (!host) return;
 
     setStatus("loading"); setErrorMessage("");
+    const previousAuthFailure = window.gm_authFailure;
+    const handleAuthFailure = () => {
+      if (cancelled) return;
+      const message = "Google Maps rejected this API key. Enable billing, the Maps JavaScript API, and local website referrers in Google Cloud.";
+      setStatus("error");
+      setErrorMessage(message);
+      setPanoramaStatus("error");
+      setPanoramaError(message);
+      previousAuthFailure?.();
+    };
+    window.gm_authFailure = handleAuthFailure;
     loadMaps3d(effectiveApiKey).then(({ Map3DElement, Marker3DElement }) => {
       if (cancelled) return;
       mapElement = new Map3DElement({
@@ -117,7 +133,13 @@ export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlac
       mapElement.style.width = "100%";
       mapElement.style.height = "100%";
       mapElement.addEventListener("gmp-error", () => {
-        if (!cancelled) { setStatus("error"); setErrorMessage("Google Maps could not initialize. Check Maps JavaScript API, billing, and allowed website referrers."); }
+        if (!cancelled) {
+          const message = "Google Maps could not initialize. Check Maps JavaScript API, billing, and allowed website referrers.";
+          setStatus("error");
+          setErrorMessage(message);
+          setPanoramaStatus("error");
+          setPanoramaError(message);
+        }
       });
       mapElement.addEventListener("gmp-click", event => {
         if (!callbacksRef.current.placing) return;
@@ -150,6 +172,7 @@ export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlac
       markers.forEach(marker => marker.remove());
       host.replaceChildren();
       mapRef.current = null;
+      if (window.gm_authFailure === handleAuthFailure) window.gm_authFailure = previousAuthFailure;
     };
   }, [effectiveApiKey]);
 
@@ -157,16 +180,24 @@ export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlac
     if (!immersive || status !== "ready" || !effectiveApiKey) return;
     let cancelled = false;
     setPanoramaStatus("loading");
+    setPanoramaError("");
     const host = panoramaHostRef.current;
     if (!host) return;
-    void window.google?.maps?.importLibrary?.("maps").then(library => {
+    const importLibrary = window.google?.maps?.importLibrary;
+    if (!importLibrary) {
+      setPanoramaStatus("error");
+      setPanoramaError("The Google Street View library is unavailable.");
+      return;
+    }
+    void importLibrary("streetView").then(library => {
       if (cancelled) return;
-      const { StreetViewPanorama, StreetViewService } = library as MapsLibrary;
+      const { StreetViewPanorama } = library as StreetViewLibrary;
+      const { StreetViewService } = library as StreetViewServiceLibrary;
       const service = new StreetViewService();
-      service.getPanorama({ location: SQUARE, radius: 400, source: "OUTDOOR" }, (data, result) => {
+      void service.getPanorama({ location: SQUARE, radius: 400, preference: "nearest", sources: ["outdoor"] }).then(({ data }) => {
         if (cancelled) return;
-        const position = data?.location?.latLng;
-        if (result !== "OK" || !position) { setPanoramaStatus("missing"); return; }
+        const position = data.location?.latLng;
+        if (!position) { setPanoramaStatus("missing"); return; }
         const panorama = new StreetViewPanorama(host, {
           position: { lat: position.lat(), lng: position.lng() },
           pov: { heading: 25, pitch: 0 },
@@ -183,8 +214,16 @@ export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlac
         });
         panoramaRef.current = panorama;
         setPanoramaStatus("ready");
+      }).catch(error => {
+        if (cancelled) return;
+        setPanoramaStatus("error");
+        setPanoramaError(error instanceof Error ? error.message : "The Street View panorama could not be found.");
       });
-    }).catch(() => { if (!cancelled) setPanoramaStatus("error"); });
+    }).catch(error => {
+      if (cancelled) return;
+      setPanoramaStatus("error");
+      setPanoramaError(error instanceof Error ? error.message : "The Google Street View library could not start.");
+    });
     return () => { cancelled = true; panoramaRef.current = null; host.replaceChildren(); };
   }, [immersive, status, effectiveApiKey]);
 
@@ -225,13 +264,13 @@ export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlac
     const key = keyInput.trim();
     if (!key) return;
     try { sessionStorage.setItem("artifex-google-map-key", key); } catch { /* The key still works for this render. */ }
-    setSessionApiKey(key); setStatus("loading"); setErrorMessage(""); window.location.reload();
+    setSessionApiKey(key); setStatus("loading"); setErrorMessage("");
   };
 
   return (
     <>
-      {apiKey && <div ref={hostRef} className="absolute inset-0 bg-[#263a3b]" aria-label="Google 3D map of Mississauga" />}
-      {apiKey && immersive && <div ref={panoramaHostRef} className="absolute inset-0 z-[5] bg-[#101717]" aria-label="Immersive Google Street View of Celebration Square" />}
+      {effectiveApiKey && <div ref={hostRef} className="absolute inset-0 bg-[#263a3b]" aria-label="Google 3D map of Mississauga" />}
+      {effectiveApiKey && immersive && <div ref={panoramaHostRef} className="absolute inset-0 z-[5] bg-[#101717]" aria-label="Immersive Google Street View of Celebration Square" />}
       {status === "key" && <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(ellipse_at_center,#294546_0%,#101a1b_72%)] p-5 sm:p-10">
         <div className="max-w-xl rounded-3xl border border-white/15 bg-[#091112]/90 p-6 shadow-2xl backdrop-blur-xl sm:p-9">
           <p className="text-[10px] font-semibold tracking-[.2em] text-[#98e2c4]">GOOGLE PHOTOREALISTIC 3D</p>
@@ -250,14 +289,14 @@ export default function GoogleMississaugaMap({ apiKey, artworks, placing, onPlac
         </div>
       </div>}
       {status === "loading" && <div className="absolute inset-0 grid place-items-center bg-[#182525] text-sm text-[#c2d3cc]">Loading the photorealistic Mississauga map…</div>}
-      {status === "error" && <div className="absolute inset-0 grid place-items-center bg-[#182525] p-6 text-center"><div><p className="text-lg font-medium">The Google 3D map did not load.</p><p className="mt-2 max-w-md text-sm leading-relaxed text-[#a8bab2]">{errorMessage}</p><button onClick={() => { try { sessionStorage.removeItem("artifex-google-map-key"); } catch { /* Session storage is optional. */ } setSessionApiKey(""); window.location.reload(); }} className="mt-4 rounded-lg border border-white/20 px-4 py-2 text-sm">Change map key</button></div></div>}
+      {status === "error" && <div className="absolute inset-0 z-30 grid place-items-center bg-[#182525] p-6 text-center"><div><p className="text-lg font-medium">The Google 3D map did not load.</p><p className="mt-2 max-w-md text-sm leading-relaxed text-[#a8bab2]">{errorMessage}</p><div className="mt-4 flex flex-wrap justify-center gap-2"><a href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded-lg bg-gradient-to-r from-[#b8efcf] to-[#b4d1ef] px-4 text-sm font-semibold text-[#081110]">Check Google Cloud setup ↗</a><button onClick={() => { try { sessionStorage.removeItem("artifex-google-map-key"); } catch { /* Session storage is optional. */ } setSessionApiKey(""); window.location.reload(); }} className="min-h-10 rounded-lg border border-white/20 px-4 text-sm">Retry map</button></div></div></div>}
       {status === "ready" && <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap justify-between gap-2 p-4 sm:p-6">
         <div className="rounded-full border border-white/25 bg-[#07110f]/80 px-3 py-2 text-[11px] text-white shadow backdrop-blur">{placing ? "PLACEMENT MODE · CLICK A LOCATION" : "GOOGLE 3D · MISSISSAUGA"}</div>
         <div className="pointer-events-auto flex flex-wrap gap-2">
           {immersive ? <><a href="https://www.mississauga.ca/events-and-attractions/civic-centre-and-celebration-square-webcams/" target="_blank" rel="noreferrer" className="pointer-events-auto inline-flex min-h-10 items-center rounded-full border border-white/25 bg-[#07110f]/80 px-3 text-[11px] text-white backdrop-blur">Official live cams ↗</a><button onClick={() => setImmersive(false)} className="min-h-10 rounded-full border border-white/25 bg-[#07110f]/90 px-4 text-[11px] font-semibold text-white shadow-lg backdrop-blur">← Back to 3D gallery</button></> : <><button onClick={() => flyTo(true)} className="min-h-10 rounded-full border border-white/25 bg-[#07110f]/80 px-3 text-[11px] text-white backdrop-blur">City overview</button><button onClick={() => flyTo(false)} className="min-h-10 rounded-full border border-white/25 bg-[#07110f]/80 px-3 text-[11px] text-white backdrop-blur">Celebration Square</button><button onClick={() => setImmersive(true)} className="min-h-10 rounded-full bg-gradient-to-r from-[#b8efcf] to-[#b4d1ef] px-4 text-[11px] font-semibold text-[#081110] shadow-lg">Enter immersive walk ↗</button></>}
         </div>
       </div>}
-      {immersive && panoramaStatus !== "ready" && <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-[#101717]/75 p-6 text-center backdrop-blur-sm"><div className="max-w-sm rounded-2xl border border-white/15 bg-[#08100f]/90 p-6 text-white shadow-2xl"><p className="text-sm font-semibold">{panoramaStatus === "loading" ? "Finding a real-world view…" : panoramaStatus === "missing" ? "No Street View panorama is available close to the square." : "Street View could not start."}</p><p className="mt-2 text-xs leading-relaxed text-white/70">The 3D gallery remains available. Google Street View coverage depends on what Google has captured at this location.</p>{panoramaStatus !== "loading" && <button onClick={() => setImmersive(false)} className="pointer-events-auto mt-4 rounded-full border border-white/25 px-4 py-2 text-xs">Return to 3D gallery</button>}</div></div>}
+      {immersive && panoramaStatus !== "ready" && <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-[#101717]/75 p-6 text-center backdrop-blur-sm"><div className="max-w-sm rounded-2xl border border-white/15 bg-[#08100f]/90 p-6 text-white shadow-2xl"><p className="text-sm font-semibold">{panoramaStatus === "loading" ? "Finding a real-world view…" : panoramaStatus === "missing" ? "No Street View panorama is available close to the square." : panoramaStatus === "error" ? "Street View could not start." : "Preparing the real-world view…"}</p><p className="mt-2 text-xs leading-relaxed text-white/70">{panoramaStatus === "error" ? panoramaError : "The 3D gallery remains available. Street View coverage depends on what Google has captured at this location."}</p>{panoramaStatus !== "loading" && <button onClick={() => setImmersive(false)} className="pointer-events-auto mt-4 rounded-full border border-white/25 px-4 py-2 text-xs">Return to 3D gallery</button>}</div></div>}
       {immersive && panoramaStatus === "ready" && <div className="pointer-events-none absolute bottom-5 left-1/2 z-20 -translate-x-1/2 rounded-full border border-white/20 bg-[#07110f]/80 px-4 py-2 text-[11px] text-white shadow-lg backdrop-blur">Drag to look around · use the Street View arrows to walk · tilt your phone for motion view</div>}
       {status === "ready" && placing && <div className="pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-xl border border-white/20 bg-[#07110f]/85 px-4 py-3 text-center text-xs text-white shadow-xl backdrop-blur">Click a visible place in Mississauga to anchor your artwork.</div>}
     </>

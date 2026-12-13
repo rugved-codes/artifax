@@ -12,6 +12,7 @@
   "dependencies": {
     "@tensorflow-models/deeplab": "^0.2.2",
     "@tensorflow/tfjs": "4.22.0",
+    "hls.js": "^1.7.5",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "0.151.3"
@@ -29,4 +30,3 @@
     "vite": "^8.1.7"
   }
 }
-
