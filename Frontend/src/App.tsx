@@ -773,7 +773,16 @@ function CameraPage() {
     }
     setCamera("starting");
     try {
-      const feed = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false });
+      let feed: MediaStream;
+      try {
+        feed = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false });
+      } catch (firstError) {
+        // Some laptop/webcam drivers reject facingMode even when it is only an
+        // ideal preference. Retry with the browser's default camera in that case.
+        const name = firstError instanceof Error ? firstError.name : "";
+        if (name !== "OverconstrainedError" && name !== "ConstraintNotSatisfiedError") throw firstError;
+        feed = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
       if (request.current !== token || !video.current) {
         feed.getTracks().forEach(track => track.stop());
         return;
@@ -791,7 +800,22 @@ function CameraPage() {
       if (request.current !== token) return;
       stopCamera();
       const name = error instanceof Error ? error.name : "";
-      setMessage(name === "NotAllowedError" ? "Camera access was blocked. Allow camera access in your browser settings and try again." : name === "NotFoundError" ? "No camera was found. Connect a webcam or try the sample scene." : "Couldn’t start the camera. Check whether another app is using it and try again.");
+      const reason = name === "NotAllowedError" || name === "PermissionDeniedError"
+        ? "Camera access was blocked. Allow camera access for this site in your browser, then try again."
+        : name === "NotFoundError" || name === "DevicesNotFoundError"
+          ? "No camera was found. Connect a webcam or try the sample scene."
+          : name === "NotReadableError" || name === "TrackStartError"
+            ? "The camera is busy or unavailable. Close other camera apps and try again."
+            : name === "SecurityError" || !window.isSecureContext
+              ? "Camera access requires a secure page. Open this app at localhost or on HTTPS."
+              : name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError"
+                ? "This camera does not support the selected lens. Try Flip camera."
+                : name === "AbortError"
+                  ? "The camera start was interrupted. Try again."
+                  : error instanceof Error
+                    ? `Couldn’t start the camera (${error.name}). Check browser camera permission and close other camera apps.`
+                    : "Couldn’t start the camera. Check browser camera permission and close other camera apps.";
+      setMessage(reason);
     }
   }
 
